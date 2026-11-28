@@ -3722,18 +3722,42 @@ int ParseOption(char *name, char *value) {
 }
 
 /*****************************************************************************/
-/* InfoLineTooLong : checks for an info file line that didn't fit into the   */
-/*                   buffer; if so, skips the rest of it and returns TRUE    */
+/* InfoFixLine : post-processes a line read from an info file with fgets():  */
+/*               converts a DOS/Windows CRLF line end to a plain LF, and     */
+/*               checks for a line that didn't fit into the buffer; if so,  */
+/*               skips the rest of it and returns TRUE                       */
 /*****************************************************************************/
 
-static int InfoLineTooLong(char *szBuf, FILE *fp)
+static int InfoFixLine(char *szBuf, FILE *fp)
 {
-    int c;
-    if (strchr(szBuf, '\n') || feof(fp))
-        return FALSE;
-    while (((c = fgetc(fp)) != EOF) && (c != '\n'))
-        ;
-    return TRUE;
+    size_t n = strlen(szBuf);
+    int c, bTooLong = FALSE;
+
+    if ((!n) || (szBuf[n - 1] != '\n'))     /* no LF in buffer                   */
+        {
+            if ((n) && (szBuf[n - 1] == '\r')) /* CR at the end: if LF or EOF       */
+                {                                 /* follows, the line did fit         */
+                    c = fgetc(fp);
+                    if ((c != '\n') && (c != EOF))
+                        {
+                            ungetc(c, fp);
+                            bTooLong = TRUE;
+                        }
+                }
+            else if (!feof(fp))
+                bTooLong = TRUE;
+            if (bTooLong)                         /* skip the rest of the line         */
+                while (((c = fgetc(fp)) != EOF) && (c != '\n'))
+                    ;
+        }
+    if ((n) && (szBuf[n - 1] == '\n'))
+        n--;
+    if ((n) && (szBuf[n - 1] == '\r'))     /* CRLF (or CR at EOF) -> LF         */
+        {
+            szBuf[n - 1] = '\n';
+            szBuf[n] = '\0';
+        }
+    return bTooLong;
 }
 
 /*****************************************************************************/
@@ -3779,11 +3803,11 @@ void optionsinfo(char *name) {
             char *ltype, *option, *value;
 
             nInfoLine++;
-            InfoLineTooLong(szBuf, fp);         /* processinfo() will report this    */
+            InfoFixLine(szBuf, fp);             /* processinfo() reports long lines  */
 
             while ((*p == ' ') || (*p == '\t'))
                 p++;
-            if ((!*p) || (*p == '\n') || (*p == '\r') || (*p == '*'))
+            if ((!*p) || (*p == '\n') || (*p == '*'))
                 continue;
             ltype = p;
             for (q = p; (*q) && (*q != ' ') && (*q != '\t') && (*q != '\n'); q++)
@@ -4628,11 +4652,8 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
     fp = fopen(name, "r");
     if (!fp)
         {
-            size_t nLen = strlen(name);
-            Error("cannot open %s file %s: %s%s",
-                  szInfoFile ? "include" : "info", Visible(name), strerror(errno),
-                  (nLen && name[nLen - 1] == '\r') ?
-                  " (the info file has DOS/Windows CRLF line endings)" : "");
+            Error("cannot open %s file %s: %s",
+                  szInfoFile ? "include" : "info", Visible(name), strerror(errno));
             return;
         }
     szInfoFile = name;
@@ -4646,13 +4667,13 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
             int nFrom, nTo, nScanned;
 
             nInfoLine++;
-            if (InfoLineTooLong(szBuf, fp))
+            if (InfoFixLine(szBuf, fp))
                 Warning("line is longer than %d characters; the rest of it is ignored",
                         (int)sizeof(szBuf) - 2);
 
             while ((*p == ' ') || (*p == '\t'))
                 p++;
-            if ((!*p) || (*p == '\n') || (*p == '\r') || (*p == '*'))
+            if ((!*p) || (*p == '\n') || (*p == '*'))
                 continue;
             if (*p == '+')
                 {
@@ -4660,7 +4681,7 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                     p++;
                     while ((*p == ' ') || (*p == '\t'))
                         p++;
-                    if ((!*p) || (*p == '\n') || (*p == '\r') || (*p == '*'))
+                    if ((!*p) || (*p == '\n') || (*p == '*'))
                         continue;
                 }
             ltype = p;
@@ -5151,7 +5172,7 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                             {
                                 for (; (*p == ' ') || (*p == '\t'); p++)
                                     ;
-                                if ((!*p) || (*p == '\n') || (*p == '\r') || (*p == '*'))
+                                if ((!*p) || (*p == '\n') || (*p == '*'))
                                     {                         /* end of data                       */
                                         if (!nValues)
                                             Error("%s: no data given", ltype);
