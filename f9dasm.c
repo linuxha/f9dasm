@@ -4159,7 +4159,7 @@ int loadfile
             sLoadType = "binary";
         }
 
-    printf("Loaded %s file %s\n", sLoadType, fn);
+    printf(";* Loaded %s file %s\n", sLoadType, fn);
     if (out != stdout)
         fprintf(out,
                 "%c Loaded %s file %s\n", cCommChar, sLoadType, fn);
@@ -5069,7 +5069,7 @@ int main(int argc, char *argv[])
     char buf[256];
     FILE *out = stdout;
 
-    printf("f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V" VERSION "\n");
+    printf(";* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V" VERSION "\n");
 
     for (i = 1, n = 0; i < argc; ++i)
         {
