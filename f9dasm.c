@@ -140,6 +140,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <stdarg.h>
+#include <errno.h>
 
 #define ARRAY_SIZE(x) (sizeof(x)/sizeof(x[0]))
 
@@ -298,6 +300,115 @@ int noLoadLabel = FALSE;
 /* RB: system vectors */
 char *vec_6801[] = {"IRQ_SCI","IRQ_T0F","IRQ_OCF","IRQ_ICF","IRQ_EXT","SWI","NMI","RST"};
 char *vec_6809[] = {"DIV0","SWI3","SWI2","FIRQ","IRQ","SWI","NMI","RST"};
+
+/*****************************************************************************/
+/* Diagnostics                                                               */
+/*****************************************************************************/
+
+/* all diagnostics go to stderr as "f9dasm: [file:line: ]error|warning: msg" */
+static const char *szInfoFile = NULL;   /* info file being processed or NULL */
+static int nInfoLine = 0;               /* current line in that info file    */
+
+static void Report(const char *kind, const char *fmt, va_list ap)
+{
+    fflush(stdout);                     /* keep ordering sane on a terminal  */
+    fprintf(stderr, "f9dasm: ");
+    if (szInfoFile)
+        fprintf(stderr, "%s:%d: ", szInfoFile, nInfoLine);
+    fprintf(stderr, "%s: ", kind);
+    vfprintf(stderr, fmt, ap);
+    fputc('\n', stderr);
+}
+
+/* Error : report an error; processing continues, exit code will be 1       */
+static void Error(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    Report("error", fmt, ap);
+    va_end(ap);
+    nErrors++;
+}
+
+/* Warning : report something suspicious; doesn't change the exit code      */
+static void Warning(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    Report("warning", fmt, ap);
+    va_end(ap);
+}
+
+/* UsageError : report a command line / OPTION error and quit                */
+static void UsageError(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    Report("error", fmt, ap);
+    va_end(ap);
+    fprintf(stderr, "Try 'f9dasm -help' for more information.\n");
+    exit(1);
+}
+
+/* Visible : quote a string for a message, showing control characters      */
+/* (e.g. the \r of a DOS line end) and stopping at the end of the line.    */
+/* Uses rotating static buffers, so up to 4 may be used in one message.     */
+static const char *Visible(const char *s)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    static char bufs[4][80];
+    static int nBuf = 0;
+    char *b = bufs[nBuf = (nBuf + 1) % 4];
+    size_t n = 0;
+
+    if (!s || !*s || *s == '\n' || (*s == '\r' && (!s[1] || s[1] == '\n')))
+        return "(none)";
+    b[n++] = '\'';
+    for (; s && *s && *s != '\n' && n < 70; s++)
+        {
+            unsigned char c = (unsigned char)*s;
+            if (c == '\r' || c == '\t')
+                {
+                    b[n++] = '\\';
+                    b[n++] = (c == '\r') ? 'r' : 't';
+                }
+            else if (c < 0x20 || c == 0x7f)
+                {
+                    b[n++] = '\\';
+                    b[n++] = 'x';
+                    b[n++] = hex[c >> 4];
+                    b[n++] = hex[c & 0x0f];
+                }
+            else
+                b[n++] = (char)c;
+        }
+    if (s && *s && *s != '\n')             /* truncated                         */
+        {
+            b[n++] = '.';
+            b[n++] = '.';
+            b[n++] = '.';
+        }
+    b[n++] = '\'';
+    b[n] = '\0';
+    return b;
+}
+
+/*****************************************************************************/
+/* CheckRange : validate an addr[-addr] range from an info file directive   */
+/* returns TRUE if it's OK, otherwise reports an error and returns FALSE    */
+static int CheckRange(const char *dir, const char *arg,
+                      int nScanned, int nFrom, int nTo)
+{
+    if (nScanned < 1)
+        Error("%s: missing or invalid address %s", dir, Visible(arg));
+    else if ((nFrom < 0) || (nFrom > 0xFFFF) || (nTo < 0) || (nTo > 0xFFFF))
+        Error("%s: address out of range (must be 0..FFFF) in %s", dir, Visible(arg));
+    else if (nFrom > nTo)
+        Error("%s: start address %04X is after end address %04X", dir, nFrom, nTo);
+    else
+        return TRUE;
+    return FALSE;
+}
 
 enum                                    /* available options                 */
     {
@@ -3366,6 +3477,36 @@ void usage(int nQuit) {
 /* ParseOption : parses an option & associated value                         */
 /*****************************************************************************/
 
+/* OptName : how to refer to an option in a message                         */
+static const char *OptName(const char *name)
+{
+    static char buf[80];
+    snprintf(buf, sizeof(buf), szInfoFile ? "OPTION %s" : "option '-%s'", name);
+    return buf;
+}
+
+/*****************************************************************************/
+/* OptionHex : parses a hex option value (0..FFFF, "$" or "0x" prefix ok)    */
+/*****************************************************************************/
+
+static unsigned OptionHex(const char *name, const char *value)
+{
+    const char *v = value;
+    char *endp;
+    unsigned long n;
+
+    if (*v == '$')                          /* allow 6809-style $C000            */
+        v++;
+    errno = 0;
+    n = strtoul(v, &endp, 16);
+    if ((!isxdigit((unsigned char)*v)) || (*endp) || errno)
+        UsageError("%s: %s is not a hex number", OptName(name), Visible(value));
+    if (n > 0xFFFF)
+        UsageError("%s: %s is out of range (must be 0..FFFF)",
+                   OptName(name), Visible(value));
+    return (unsigned)n;
+}
+
 int ParseOption(char *name, char *value) {
     int j;
     int nAdd = 0;
@@ -3382,26 +3523,26 @@ int ParseOption(char *name, char *value) {
         case OPTION_BEGIN :
             nAdd++;
             if (!value)
-                usage(1);
-            begin = strtoul(value, NULL, 16);
+                UsageError("%s requires an address", OptName(name));
+            begin = OptionHex(name, value);
             break;
         case OPTION_END :
             nAdd++;
             if (!value)
-                usage(1);
-            end = strtoul(value, NULL, 16);
+                UsageError("%s requires an address", OptName(name));
+            end = OptionHex(name, value);
             break;
         case OPTION_OFFSET :
             nAdd++;
             if (!value)
-                usage(1);
-            offset = strtoul(value, NULL, 16);
+                UsageError("%s requires an address", OptName(name));
+            offset = OptionHex(name, value);
             lastload = (unsigned)(offset - 1);
             break;
         case OPTION_OUT :
             nAdd++;
             if (!value)
-                usage(1);
+                UsageError("%s requires a file name", OptName(name));
             if (outname)
                 free(outname);
             outname = strdup(value);
@@ -3502,7 +3643,7 @@ int ParseOption(char *name, char *value) {
         case OPTION_INFO :
             nAdd++;
             if (!value)
-                usage(1);
+                UsageError("%s requires a file name", OptName(name));
             if (infoname)
                 free(infoname);
             infoname = strdup(value);
@@ -3511,8 +3652,9 @@ int ParseOption(char *name, char *value) {
         case OPTION_LDCHAR :
             nAdd++;
             if ((!value) ||
-                (strlen(value) > 1))
-                usage(1);
+                (strlen(value) != 1))
+                UsageError("%s requires a single character%s%s",
+                           OptName(name), value ? ", not " : "", value ? Visible(value) : "");
             if (j == OPTION_CCHAR)
                 cCommChar = value[0];
             else if (j == OPTION_LDCHAR)
@@ -3574,9 +3716,24 @@ int ParseOption(char *name, char *value) {
             infousage();
             exit(0);
         default:
-            usage(1);
+            UsageError("unknown %s", OptName(name));
         }
     return nAdd;
+}
+
+/*****************************************************************************/
+/* InfoLineTooLong : checks for an info file line that didn't fit into the   */
+/*                   buffer; if so, skips the rest of it and returns TRUE    */
+/*****************************************************************************/
+
+static int InfoLineTooLong(char *szBuf, FILE *fp)
+{
+    int c;
+    if (strchr(szBuf, '\n') || feof(fp))
+        return FALSE;
+    while (((c = fgetc(fp)) != EOF) && (c != '\n'))
+        ;
+    return TRUE;
 }
 
 /*****************************************************************************/
@@ -3587,6 +3744,8 @@ void optionsinfo(char *name) {
     unsigned int i;
     FILE *fp = NULL;
     char szBuf[256];
+    const char *szOldFile = szInfoFile;     /* for diagnostics in INCLUDEs       */
+    int nOldLine = nInfoLine;
 
     strcpy(szBuf, name);
 #if !FNCASESENS
@@ -3610,16 +3769,21 @@ void optionsinfo(char *name) {
 
     loaded[i] = strdup(name);               /* copy name to current position     */
     fp = fopen(name, "r");
-    if (!fp)
+    if (!fp)                                /* processinfo() will report this    */
         return;
+    szInfoFile = name;
+    nInfoLine = 0;
     while (fgets(szBuf, sizeof(szBuf), fp))
         {
             char *p = szBuf, *q;
             char *ltype, *option, *value;
 
+            nInfoLine++;
+            InfoLineTooLong(szBuf, fp);         /* processinfo() will report this    */
+
             while ((*p == ' ') || (*p == '\t'))
                 p++;
-            if ((!*p) || (*p == '\n') || (*p == '*'))
+            if ((!*p) || (*p == '\n') || (*p == '\r') || (*p == '*'))
                 continue;
             ltype = p;
             for (q = p; (*q) && (*q != ' ') && (*q != '\t') && (*q != '\n'); q++)
@@ -3686,6 +3850,8 @@ void optionsinfo(char *name) {
         }
 
     fclose(fp);
+    szInfoFile = szOldFile;
+    nInfoLine = nOldLine;
 }
 
 /*****************************************************************************/
@@ -3851,6 +4017,22 @@ int IsFlex(FILE *f, byte *memory, int *load)
 }
 
 /*****************************************************************************/
+/* LoadErr : remembers the first problem found while loading a HEX file      */
+/*****************************************************************************/
+
+static char szLoadErr[160] = "";        /* reported by loadfile()            */
+
+static void LoadErr(int bReport, const char *fmt, ...)
+{
+    va_list ap;
+    if (!bReport || szLoadErr[0])           /* not sure it's that format, or     */
+        return;                             /* already have the first problem    */
+    va_start(ap, fmt);
+    vsnprintf(szLoadErr, sizeof(szLoadErr), fmt, ap);
+    va_end(ap);
+}
+
+/*****************************************************************************/
 /* GetHex : retrieves a hex value in given length from file                  */
 /*****************************************************************************/
 
@@ -3891,6 +4073,8 @@ int IsIntelHex(FILE *f, byte *memory, int *pload)
     unsigned end = 0;
     int segment = 0;                        /* segment address                   */
     int load = -1;
+    int nLine = 0;                          /* current line, for diagnostics     */
+    int bSure = FALSE;                      /* TRUE once it clearly IS Intel HEX */
 
     if ((c = fgetc(f)) == EOF)              /* look whether starting with ':'    */
         return FALSE;
@@ -3903,22 +4087,40 @@ int IsIntelHex(FILE *f, byte *memory, int *pload)
            (fread(&c, 1, 1, f)))            /* while there are lines             */
         {
             int nBytesOnLine, nAddr, i;
+            nLine++;
             if (c != ':')
                 break;
             nBytesOnLine = GetHex(f, 2);          /* retrieve # bytes on line          */
             if (nBytesOnLine < 0)                 /* if error                          */
-                { nBytes = -1; break; }             /* return with error                 */
+                {                                   /* return with error                 */
+                    LoadErr(bSure, "line %d: invalid record length", nLine);
+                    nBytes = -1;
+                    break;
+                }
             else if (nBytesOnLine == 0)           /* if end of file                    */
                 break;                              /* just break;                       */
             nAddr = GetHex(f,4) + segment;        /* get address for bytes             */
-            if ((nAddr < 0) || (nAddr + nBytesOnLine > 0x10000)) /* if illegal address range   */
-                { nBytes = -1; break; }             /* return with error                 */
+            if (nAddr < 0)                        /* if illegal address                */
+                {                                   /* return with error                 */
+                    LoadErr(bSure, "line %d: invalid address", nLine);
+                    nBytes = -1;
+                    break;
+                }
+            if (nAddr + nBytesOnLine > 0x10000)   /* if illegal address range          */
+                {                                   /* return with error                 */
+                    LoadErr(TRUE, "line %d: %d bytes at $%04X run past $FFFF",
+                            nLine, nBytesOnLine, nAddr);
+                    nBytes = -1;
+                    break;
+                }
             if (nAddr < (int)begin)               /* adjust start and end values       */
                 begin = nAddr;
             if (nAddr + nBytesOnLine - 1 > (int)end)
                 end = nAddr + nBytesOnLine - 1;
             nBytes += nBytesOnLine;
             rectype = GetHex(f, 2);               /* fetch record type character       */
+            if ((rectype >= 0) && (rectype <= 5))
+                bSure = TRUE;                       /* this really looks like Intel HEX  */
             switch (rectype)                      /* which type of record is this?     */
                 {
                 case 0 :                            /* data record                       */
@@ -3926,7 +4128,11 @@ int IsIntelHex(FILE *f, byte *memory, int *pload)
                         {
                             c = GetHex(f, 2);               /* retrieve a byte                   */
                             if ((c < 0) || (c > 0xff))      /* if illegal byte                   */
-                                { nBytes = -1; break; }       /* return with error                 */
+                                {                             /* return with error                 */
+                                    LoadErr(TRUE, "line %d: invalid hex digits in data", nLine);
+                                    nBytes = -1;
+                                    break;
+                                }
                             memory[nAddr + i] = (byte)c;    /* otherwise add memory byte         */
                             SET_USED(nAddr + i);            /* mark as used byte                 */
                             ATTRBYTE(nAddr + i) |= defaultDataType;
@@ -3940,14 +4146,20 @@ int IsIntelHex(FILE *f, byte *memory, int *pload)
                     segment = GetHex(f, 4);           /* get segment value to use          */
                     segment <<= 4;                    /* convert to linear addition value  */
                     if (segment < 0 || segment >= 0x10000)
-                        nBytes = -1;                    /* stop processing                   */
+                        {                               /* stop processing                   */
+                            LoadErr(TRUE, "line %d: segment address beyond 64K", nLine);
+                            nBytes = -1;
+                        }
                     break;
                 case 3 :                            /* Start Segment Address             */
                     segment = GetHex(f, 4);           /* get segment value to use          */
                     segment <<= 4;                    /* convert to linear addition value  */
                     nAddr = GetHex(f, 4) + segment;   /* get start instruction pointer     */
                     if ((nAddr < 0) || (nAddr >= 0x10000)) /* if illegal address           */
-                        nBytes = -1;                    /* return with error                 */
+                        {                               /* return with error                 */
+                            LoadErr(TRUE, "line %d: start address beyond 64K", nLine);
+                            nBytes = -1;
+                        }
                     else
                         load = nAddr;
                     break;
@@ -3955,16 +4167,23 @@ int IsIntelHex(FILE *f, byte *memory, int *pload)
                     segment = GetHex(f, 4);           /* get segment value to use          */
                     segment <<= 16;                   /* convert to linear addition value  */
                     if (segment < 0 || segment >= 0x10000)
-                        nBytes = -1;                    /* stop processing                   */
+                        {                               /* stop processing                   */
+                            LoadErr(TRUE, "line %d: segment address beyond 64K", nLine);
+                            nBytes = -1;
+                        }
                     break;
                 case 5 :                            /* Start Linear Address              */
                     nAddr = GetHex(f, 8);             /* get start instruction pointer     */
                     if ((nAddr < 0) || (nAddr >= 0x10000)) /* if illegal address           */
-                        nBytes = -1;                    /* return with error                 */
+                        {                               /* return with error                 */
+                            LoadErr(TRUE, "line %d: start address beyond 64K", nLine);
+                            nBytes = -1;
+                        }
                     else
                         load = nAddr;
                     break;
                 default :                           /* anything else?                    */
+                    LoadErr(bSure, "line %d: unknown record type %02X", nLine, rectype);
                     nBytes = -1;                      /* unknown format. stop processing   */
                     break;
                 }
@@ -3982,6 +4201,12 @@ int IsIntelHex(FILE *f, byte *memory, int *pload)
                 ;
             if (c == ':')
                 fseek(f, ftell(f) - 1, SEEK_SET);
+            else if ((c != EOF) && (c != 0x1a) && (nBytes >= 0) && (!done))
+                {                                   /* (0x1a = DOS end-of-file marker)   */
+                    LoadErr(TRUE, "line %d doesn't start with ':'; "
+                            "the rest of the file is ignored", nLine + 1);
+                    done = 1;
+                }
         }
 
     fseek(f, nCurPos, SEEK_SET);
@@ -4009,6 +4234,8 @@ int IsMotorolaHex(FILE *f, byte *memory, int *pload)
     unsigned begin = 0x10000;
     unsigned end = 0;
     int load = -1;
+    int nLine = 0;                          /* current line, for diagnostics     */
+    int bSure = FALSE;                      /* TRUE once it clearly IS an S-file */
 
     if ((c = fgetc(f)) == EOF)              /* look whether starting with 'S'    */
         return FALSE;
@@ -4021,13 +4248,20 @@ int IsMotorolaHex(FILE *f, byte *memory, int *pload)
            (fread(&c, 1, 1, f)))            /* while there are lines             */
         {
             int nLineType = 0, nBytesOnLine, nAddr, i;
+            nLine++;
             if (c != 'S')
                 break;
             if (fread(&nLineType, 1, 1, f) != 1)  /* retrieve line type                */
                 nLineType = 0;                      /* keep gcc happy                    */
             nBytesOnLine = GetHex(f, 2);          /* retrieve # bytes on line          */
             if (nBytesOnLine < 0)                 /* if error                          */
-                { nBytes = -1; break; }             /* return with error                 */
+                {                                   /* return with error                 */
+                    LoadErr(bSure, "line %d: invalid record length", nLine);
+                    nBytes = -1;
+                    break;
+                }
+            if ((nLineType >= '0') && (nLineType <= '9'))
+                bSure = TRUE;                       /* this really looks like an S-file  */
             else if (nBytesOnLine == 0)           /* if end of file                    */
                 break;                              /* just break;                       */
             switch (nLineType)                    /* now examine line type             */
@@ -4044,8 +4278,22 @@ int IsMotorolaHex(FILE *f, byte *memory, int *pload)
                     nAddr = GetHex(f,4);              /* get address for bytes             */
                 data16bit:
                     /* this program only deals with 16bit data, so restrict to 0-$FFFF     */
-                    if ((nAddr < 0) || (nAddr + nBytesOnLine > 0x10000)) /* if illegal range */
-                        { nBytes = -1; break; }         /* return with error                 */
+                    if (nAddr < 0)                    /* if illegal address                */
+                        {                               /* return with error                 */
+                            LoadErr(TRUE, "line %d: invalid address", nLine);
+                            nBytes = -1;
+                            break;
+                        }
+                    if (nAddr + nBytesOnLine > 0x10000) /* if illegal range                */
+                        {                               /* return with error                 */
+                            if (nAddr > 0xFFFF)
+                                LoadErr(TRUE, "line %d: address $%X is beyond 64K", nLine, nAddr);
+                            else
+                                LoadErr(TRUE, "line %d: %d bytes at $%04X run past $FFFF",
+                                        nLine, nBytesOnLine, nAddr);
+                            nBytes = -1;
+                            break;
+                        }
                     if (nAddr < (int)begin)           /* adjust start and end values       */
                         begin = nAddr;
                     if (nAddr + nBytesOnLine - 1 > (int)end)
@@ -4056,7 +4304,11 @@ int IsMotorolaHex(FILE *f, byte *memory, int *pload)
                         {
                             c = GetHex(f, 2);               /* retrieve a byte                   */
                             if ((c < 0) || (c > 0xff))      /* if illegal byte                   */
-                                { nBytes = -1; break; }       /* return with error                 */
+                                {                             /* return with error                 */
+                                    LoadErr(TRUE, "line %d: invalid hex digits in data", nLine);
+                                    nBytes = -1;
+                                    break;
+                                }
                             memory[nAddr + i] = (byte)c;    /* otherwise add memory byte         */
                             SET_USED(nAddr + i);            /* mark as used byte                 */
                             ATTRBYTE(nAddr + i) |= defaultDataType;
@@ -4086,7 +4338,11 @@ int IsMotorolaHex(FILE *f, byte *memory, int *pload)
                 entry16bit:
                     /* this program only deals with 16bit data, so restrict to 0-$FFFF     */
                     if ((nAddr < 0) || (nAddr >= 0x10000)) /* if illegal address           */
-                        { nBytes = -1; break; }         /* return with error                 */
+                        {                               /* return with error                 */
+                            LoadErr(TRUE, "line %d: start address beyond 64K", nLine);
+                            nBytes = -1;
+                            break;
+                        }
                     /* the documentation says "if address isn't needed, use 0".
                      * bad idea IMO (they should have allowed to pass NO address instead),
                      * but, well ... 0 MIGHT be a valid start address, so we need to live
@@ -4095,6 +4351,9 @@ int IsMotorolaHex(FILE *f, byte *memory, int *pload)
                     done = 1;
                     break;
                 default :
+                    LoadErr(bSure, "line %d: unknown record type S%c; "
+                            "the rest of the file is ignored", nLine,
+                            isprint(nLineType) ? nLineType : '?');
                     done = 1;
                     break;
                 }
@@ -4112,6 +4371,12 @@ int IsMotorolaHex(FILE *f, byte *memory, int *pload)
                 ;
             if (c == 'S')
                 fseek(f, ftell(f) - 1, SEEK_SET);
+            else if ((c != EOF) && (c != 0x1a) && (nBytes >= 0) && (!done))
+                {                                   /* (0x1a = DOS end-of-file marker)   */
+                    LoadErr(TRUE, "line %d doesn't start with 'S'; "
+                            "the rest of the file is ignored", nLine + 1);
+                    done = 1;
+                }
         }
 
     fseek(f, nCurPos, SEEK_SET);
@@ -4137,9 +4402,21 @@ int loadfile
  FILE *out
  )
 {
-    FILE *f = fopen(fn,"rb");
+    FILE *f;
+
+    if (offset > 0xFFFF)
+        {
+            Error("cannot load %s at $%X: beyond the 64K address space",
+                  Visible(fn), offset);
+            return 1;
+        }
+    f = fopen(fn,"rb");
     if (!f)
-        return 1;
+        {
+            Error("cannot open input file %s: %s", Visible(fn), strerror(errno));
+            return 1;
+        }
+    szLoadErr[0] = '\0';
     /* if not a FLEX binary              */
     if ((!IsFlex(f, memory, pload)) &&
         /* and not an Intel HEX file         */
@@ -4148,13 +4425,24 @@ int loadfile
         (!IsMotorolaHex(f, memory, pload)))
         {                                     /* load as normal binary image       */
             unsigned int i, off;
+            if (szLoadErr[0])                     /* looked like HEX, but broken       */
+                Error("%s looks like a HEX file, but %s; "
+                        "loading it as a raw binary instead",
+                        Visible(fn), szLoadErr);
             fseek(f,0,SEEK_END);
             off = ftell(f);
             rewind(f);
+            if (!off)
+                Warning("input file %s is empty", Visible(fn));
 
             /* naive tests by J. Sigle showed that the logic was not robust enough...  */
             if (offset + off > 0x10000)           /* restrict to 64K area              */
-                off = 0x10000 - offset;
+                {
+                    Warning("%s is %u bytes, but only %u fit between $%04X and $FFFF; "
+                            "the rest is ignored",
+                            Visible(fn), off, 0x10000 - offset, offset);
+                    off = 0x10000 - offset;
+                }
             /* mark area as used                 */
             for (i = offset; i < offset + off; i++)
                 {
@@ -4169,6 +4457,8 @@ int loadfile
                 lastload = offset + i - 1;
             sLoadType = "binary";
         }
+    else if (szLoadErr[0])                  /* loaded, but stopped early         */
+        Warning("%s: %s", Visible(fn), szLoadErr);
 
     printf(";* Loaded %s file %s\n", sLoadType, fn);
     if (out != stdout)
@@ -4189,6 +4479,8 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
     char szBuf[256];
     unsigned int i;
     byte bDataType;
+    const char *szOldFile = szInfoFile;     /* for diagnostics in INCLUDEs       */
+    int nOldLine = nInfoLine;
     enum
         {
             infoCode,                             /* [+]CODE addr[-addr]               */
@@ -4319,7 +4611,11 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
         }
     /* allow a maximum of 200 inclusions */
     if (i >= ARRAY_SIZE(loaded))
-        return;
+        {
+            Error("too many info files (max. %d); %s not loaded",
+                  (int)ARRAY_SIZE(loaded), Visible(name));
+            return;
+        }
 
     /* RB: we will otherwise never see an error-free help */
     if (!strcmp(name, "help"))
@@ -4332,10 +4628,15 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
     fp = fopen(name, "r");
     if (!fp)
         {
-            fprintf(stderr, "Could not open %s\n", name);
-            nErrors++;
+            size_t nLen = strlen(name);
+            Error("cannot open %s file %s: %s%s",
+                  szInfoFile ? "include" : "info", Visible(name), strerror(errno),
+                  (nLen && name[nLen - 1] == '\r') ?
+                  " (the info file has DOS/Windows CRLF line endings)" : "");
             return;
         }
+    szInfoFile = name;
+    nInfoLine = 0;
     while (fgets(szBuf, sizeof(szBuf), fp))
         {
             char *p = szBuf, *q, *r;
@@ -4344,9 +4645,14 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
             int bMod = FALSE;
             int nFrom, nTo, nScanned;
 
+            nInfoLine++;
+            if (InfoLineTooLong(szBuf, fp))
+                Warning("line is longer than %d characters; the rest of it is ignored",
+                        (int)sizeof(szBuf) - 2);
+
             while ((*p == ' ') || (*p == '\t'))
                 p++;
-            if ((!*p) || (*p == '\n') || (*p == '*'))
+            if ((!*p) || (*p == '\n') || (*p == '\r') || (*p == '*'))
                 continue;
             if (*p == '+')
                 {
@@ -4354,7 +4660,7 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                     p++;
                     while ((*p == ' ') || (*p == '\t'))
                         p++;
-                    if ((!*p) || (*p == '\n') || (*p == '*'))
+                    if ((!*p) || (*p == '\n') || (*p == '\r') || (*p == '*'))
                         continue;
                 }
             ltype = p;
@@ -4378,6 +4684,8 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                             break;
                         }
                 }
+            if (i >= ARRAY_SIZE(sKey))
+                Warning("unknown directive %s ignored", Visible(ltype));
 
             switch (nType)
                 {
@@ -4414,16 +4722,12 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
 
                     nScanned = Scan2Hex(p, &nFrom, &nTo);
 
-                    /* skip if not at least "from" address found */
-                    if (nScanned < 1)
-                        break;
-
                     /* set implicit "to" address, if not specified */
                     if (nScanned == 1)
                         nTo = (nType == infoWord) ? nFrom + 1 : nFrom;
 
-                    /* skip in case of erratic ranges */
-                    if ((nFrom < 0) || (nTo < 0) || (nFrom > nTo) || (nTo >= 0x10000))
+                    /* skip in case of missing or erratic ranges */
+                    if (!CheckRange(ltype, p, nScanned, nFrom, nTo))
                         break;
 
                     /* RB: signal VECTOR statement occurrence */
@@ -4486,9 +4790,7 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                     nScanned = Scan2Hex(p, &nFrom, &nTo);
                     if (nScanned == 1)
                         nTo = nFrom;
-                    if ((nScanned < 1) ||
-                        (nFrom < 0) || (nFrom >= 0x10000) ||
-                        (nTo < 0) || (nTo >= 0x10000) || (nFrom > nTo))
+                    if (!CheckRange(ltype, p, nScanned, nFrom, nTo))
                         break;
                     for (nScanned = nFrom; nScanned <= nTo; nScanned++)
                         {
@@ -4507,9 +4809,7 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                         nScanned = Scan2Hex(p, &nFrom, &nTo);
                         if (nScanned == 1)
                             nTo = nFrom;
-                        if ((nScanned < 1) ||
-                            (nFrom < 0) || (nFrom >= 0x10000) ||
-                            (nTo < 0) || (nTo >= 0x10000) || (nFrom > nTo))
+                        if (!CheckRange(ltype, p, nScanned, nFrom, nTo))
                             break;
                         ct = (nType == infoUncomment) ? commentlines : lcomments;
                         for (nScanned = nFrom; nScanned <= nTo; nScanned++)
@@ -4537,7 +4837,10 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                             p++;
                         nScanned = Scan2Hex(laddr, &nFrom, &nTo);
                         if (nScanned < 1)
-                            break;
+                            {
+                                CheckRange(ltype, laddr, nScanned, 0, 0);
+                                break;
+                            }
                         else if (nScanned == 1)
                             nTo = nFrom;
                         for (q = p;
@@ -4560,10 +4863,13 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
 
                         if (*q)
                             *q = '\0';
-                        if (((nType == infoLabel) && (!*p)) ||
-                            (nFrom < 0) || (nFrom > 0xffff) ||
-                            (nTo < 0) || (nTo >= 0x10000) || (nFrom > nTo))
+                        if (!CheckRange(ltype, laddr, nScanned, nFrom, nTo))
                             break;
+                        if ((nType == infoLabel) && (!*p))
+                            {
+                                Error("%s: missing label name", ltype);
+                                break;
+                            }
                         for (nScanned = nFrom; nScanned <= nTo; nScanned++)
                             {
                                 if (nType == infoLabel)         /* if setting a label,               */
@@ -4683,11 +4989,15 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                             *p = '\0';
                         if (*fname)
                             processinfo(fname, outfile, FoundVectors);
+                        else
+                            Error("%s: missing file name", ltype);
                     }
                     break;
                 case infoSetDP :                    /* SETDP [addr[-addr]] dp            */
-                    if (codes != m6800_codes &&       /* this is not for M6800!            */
-                        codes != m6801_codes)
+                    if (codes == m6800_codes ||       /* this is not for M6800!            */
+                        codes == m6801_codes)
+                        Warning("%s ignored: the 6800/6801 has no direct page register", ltype);
+                    else
                         {
                             char *laddr = p;
                             int nDP;
@@ -4699,20 +5009,28 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                             /* start interpreting as range       */
                             nScanned = Scan2Hex(laddr, &nFrom, &nTo);
                             if (nScanned < 1)               /* at least dp MUST be there         */
-                                break;
+                                {
+                                    Error("%s: missing or invalid direct page %s", ltype, Visible(laddr));
+                                    break;
+                                }
                             else if (nScanned == 1)         /* if only start given,              */
                                 nTo = 0xffff;                 /* set DP for there to end           */
                             if (sscanf(p, "%x", &nDP) >= 1) /* range must be followed by DP      */
                                 {
                                     if (nDP < 0 || nDP > 0xff)
                                         nDP = -1;                   /* 0..FF or -1 for "off"             */
+                                    if (!CheckRange(ltype, laddr, nScanned, nFrom, nTo))
+                                        break;
                                     for (nScanned = nFrom; nScanned <= nTo; nScanned++)
                                         dps[nScanned] = (short)nDP;
                                 }
                             else                            /* no range, so it's global DP       */
                                 {
                                     if (sscanf(laddr, "%x", &nDP) != 1)
-                                        break;
+                                        {
+                                            Error("%s: invalid direct page %s", ltype, Visible(laddr));
+                                            break;
+                                        }
                                     if ((nDP < 0) || (nDP > 0xff))
                                         nDP = -1;                   /* 0..FF or -1 for "off"             */
                                     dirpage = nDP;
@@ -4727,9 +5045,7 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                         {
                             if (nScanned == 1)
                                 nTo = nFrom;
-                            if ((nScanned < 1) ||
-                                (nFrom < 0) || (nFrom >= 0x10000) ||
-                                (nTo < 0) || (nTo >= 0x10000) || (nFrom > nTo))
+                            if (!CheckRange(ltype, p, nScanned, nFrom, nTo))
                                 break;
                             for (nScanned = nFrom; nScanned <= nTo; nScanned++)
                                 dps[nScanned] = 0x0101;       /* disable range DP                  */
@@ -4747,7 +5063,12 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                         if (*p == '.')                    /* '.' allows leading blanks         */
                             p++;
                         nScanned = Scan2Hex(laddr, &nFrom, &nTo);
-                        if ((nScanned < 1) || (!emitComments))
+                        if (nScanned < 1)
+                            {
+                                CheckRange(ltype, laddr, nScanned, 0, 0);
+                                break;
+                            }
+                        if (!emitComments)
                             break;
                         else if (nScanned == 1)
                             nTo = nFrom;
@@ -4769,8 +5090,7 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
 
                         if (*q)
                             *q = '\0';
-                        if ((nFrom < 0) || (nFrom >= 0x10000) ||
-                            (nTo < 0) || (nTo >= 0x10000) || (nFrom > nTo))
+                        if (!CheckRange(ltype, laddr, nScanned, nFrom, nTo))
                             break;
                         for (nScanned = nFrom; nScanned <= nTo; nScanned++)
                             {
@@ -4821,18 +5141,41 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                         for (; (*p) && (*p != ' ') && (*p != '\t'); p++) ;
                         if (*p)
                             *p++ = '\0';
+                        int nValues = 0;
                         if (ScanHex(laddr, &nFrom) != 1)
-                            break;
+                            {
+                                CheckRange(ltype, laddr, 0, 0, 0);
+                                break;
+                            }
                         do
                             {
                                 for (; (*p == ' ') || (*p == '\t'); p++)
                                     ;
-                                if ((!*p) ||
-                                    (*p == '*') ||
-                                    (sscanf(p, "%x", &nTo) != 1) ||
-                                    (nFrom < 0) || (nFrom > 0xffff) ||
-                                    (nTo < 0) || (nTo > 0xffff))
-                                    break;
+                                if ((!*p) || (*p == '\n') || (*p == '\r') || (*p == '*'))
+                                    {                         /* end of data                       */
+                                        if (!nValues)
+                                            Error("%s: no data given", ltype);
+                                        break;
+                                    }
+                                if (sscanf(p, "%x", &nTo) != 1)
+                                    {
+                                        Error("%s: invalid data value %s", ltype, Visible(p));
+                                        break;
+                                    }
+                                if ((nTo < 0) ||
+                                    (nTo > ((nType == infoPatch) ? 0xff : 0xffff)))
+                                    {
+                                        Error("%s: data value %s out of range (must be 0..%s)", ltype,
+                                              Visible(p), (nType == infoPatch) ? "FF" : "FFFF");
+                                        break;
+                                    }
+                                if ((nFrom < 0) ||
+                                    (nFrom + ((nType == infoPatch) ? 0 : 1) > 0xffff))
+                                    {
+                                        Error("%s: patch data runs past $FFFF", ltype);
+                                        break;
+                                    }
+                                nValues++;
                                 if (nType == infoPatch)
                                     {
                                         SET_USED(nFrom);
@@ -4930,17 +5273,21 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                         for (; (*p == ' ') || (*p == '\t'); p++)
                             ;
                         nScanned = Scan2Hex(laddr, &nFrom, &nTo);
-                        if (nScanned < 1)
-                            break;
-                        else if (nScanned == 1)
+                        if (nScanned == 1)
                             nTo = nFrom;
-                        nScanned = sscanf(p, "%x", &nrel);
-                        if (nScanned < 1)
+                        if (!CheckRange(ltype, laddr, nScanned, nFrom, nTo))
                             break;
-                        if ((nFrom < 0) || (nFrom >= 0x10000) ||
-                            (nTo < 0) || (nTo >= 0x10000) || (nFrom > nTo) ||
-                            (nrel < 0) || (nrel >= 0x10000))
-                            break;
+                        if (sscanf(p, "%x", &nrel) < 1)
+                            {
+                                Error("%s: missing or invalid base address %s", ltype, Visible(p));
+                                break;
+                            }
+                        if ((nrel < 0) || (nrel >= 0x10000))
+                            {
+                                Error("%s: base address %s out of range (must be 0..FFFF)",
+                                      ltype, Visible(p));
+                                break;
+                            }
                         for (nScanned = nFrom; nScanned <= nTo; nScanned++)
                             rels[nScanned] = nrel;
                     }
@@ -4950,9 +5297,7 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                         nScanned = Scan2Hex(p, &nFrom, &nTo);
                         if (nScanned == 1)
                             nTo = nFrom;
-                        if ((nScanned < 1) ||
-                            (nFrom < 0) || (nFrom >= 0x10000) ||
-                            (nTo < 0) || (nTo >= 0x10000) || (nFrom > nTo))
+                        if (!CheckRange(ltype, p, nScanned, nFrom, nTo))
                             break;
                         for (nScanned = nFrom; nScanned <= nTo; nScanned++)
                             rels[nScanned] = 0;
@@ -4971,23 +5316,28 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                             ;
                         /* allow remapped remaps... :-) */
                         nScanned = Scan2Hex(laddr, &nFrom, &nTo);
-                        if (nScanned < 1)
-                            break;
-                        else if (nScanned == 1)
+                        if (nScanned == 1)
                             nTo = nFrom;
+                        if (!CheckRange(ltype, laddr, nScanned, nFrom, nTo))
+                            break;
+                        r = p;
                         while (*p == '-')
                             {
                                 p++;
                                 minus = -minus;
                             }
-                        nScanned = sscanf(p, "%x", &nremap);
-                        if (nScanned < 1)
-                            break;
+                        if (sscanf(p, "%x", &nremap) < 1)
+                            {
+                                Error("%s: missing or invalid offset %s", ltype, Visible(r));
+                                break;
+                            }
                         nremap *= minus;
-                        if ((nFrom < 0) || (nFrom >= 0x10000) ||
-                            (nTo < 0) || (nTo >= 0x10000) || (nFrom > nTo) ||
-                            (nremap <= -0x10000) || (nremap >= 0x10000))
-                            break;
+                        if ((nremap <= -0x10000) || (nremap >= 0x10000))
+                            {
+                                Error("%s: offset %s out of range (must be -FFFF..FFFF)",
+                                      ltype, Visible(r));
+                                break;
+                            }
                         for (nScanned = nFrom; nScanned <= nTo; nScanned++)
                             remaps[nScanned] += nremap;
                     }
@@ -5007,9 +5357,22 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                         nScanned = sscanf(p, "%x", &nFrom);
                         if (nScanned < 1)
                             nFrom = lastload + 1;
-                        if ((!*fname) || (nFrom < 0) || (nFrom >= 0x10000))
-                            break;
-                        loadfile(fname, &load, nFrom, outfile);
+                        if (!*fname)
+                            {
+                                Error("%s: missing file name", ltype);
+                                break;
+                            }
+                        if ((nFrom < 0) || (nFrom >= 0x10000))
+                            {
+                                if (nScanned < 1)
+                                    Error("%s: can't load %s after the previous file: "
+                                          "that one already ends at $FFFF", ltype, Visible(fname));
+                                else
+                                    Error("%s: load address %s out of range (must be 0..FFFF)",
+                                          ltype, Visible(p));
+                                break;
+                            }
+                        loadfile(fname, &load, nFrom, outfile); /* reports its own errors */
                     }
                     break;
                 case infoPhase :                    /* PHASE addr[-addr] phase           */
@@ -5023,14 +5386,16 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                         for (; (*p == ' ') || (*p == '\t'); p++)
                             ;
                         nScanned = Scan2Hex(laddr, &nFrom, &nTo);
-                        if (nScanned < 1)
-                            break;
-                        else if (nScanned == 1)
+                        if (nScanned == 1)
                             nTo = nFrom;
-                        bSigned = (*p == '+' || *p == '-');
-                        nScanned = sscanf(p, "%x", &nPhase);
-                        if (nScanned < 1)
+                        if (!CheckRange(ltype, laddr, nScanned, nFrom, nTo))
                             break;
+                        bSigned = (*p == '+' || *p == '-');
+                        if (sscanf(p, "%x", &nPhase) < 1)
+                            {
+                                Error("%s: missing or invalid phase address %s", ltype, Visible(p));
+                                break;
+                            }
                         if (bSigned)
                             {
                                 /* allow relative phases - no check for overlapping areas. GIGO */
@@ -5045,12 +5410,16 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                             }
                         else
                             nRel = 0;
-                        if ((nFrom < 0) || (nFrom >= 0x10000) ||
-                            (nTo < 0) || (nTo >= 0x10000) || (nFrom > nTo) ||
-                            (nPhase < 0) || (nPhase >= 0x10000))
-                            break;
+                        if ((nPhase < 0) || (nPhase >= 0x10000))
+                            {
+                                Error("%s: phase address %s out of range (must be 0..FFFF)",
+                                      ltype, Visible(p));
+                                break;
+                            }
                         /* NB: if over/underflow happens in the phased area, well, too bad...  */
-                        if (numphases < MAXPHASES)
+                        if (numphases >= MAXPHASES)
+                            Error("%s: too many phases (max. %d)", ltype, MAXPHASES);
+                        else
                             {
                                 phases[numphases].from = nFrom;
                                 phases[numphases].to = nTo;
@@ -5067,6 +5436,8 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
         }
 
     fclose(fp);
+    szInfoFile = szOldFile;
+    nInfoLine = nOldLine;
 }
 
 /*****************************************************************************/
@@ -5097,12 +5468,15 @@ int main(int argc, char *argv[])
                             fname = argv[i];
                             break;
                         default:
-                            usage(1);
+                            UsageError("only one input file allowed (got %s and %s)",
+                                       Visible(fname), Visible(argv[i]));
                         }
                 }
             else
                 i += ParseOption(argv[i]+1, argv[i+1]);
         }
+    if (!fname && !infoname)
+        UsageError("no input file given");
 
     memory = (byte *)malloc(0x10000);
     label = (labeltype *)malloc(0x10000 * sizeof(labeltype));
@@ -5118,8 +5492,7 @@ int main(int argc, char *argv[])
         (!lblnames) || (!commentlines) || (!lcomments) ||
         (!rels) || (!phases) || (!dps) || (!remaps))
         {
-            fprintf(stderr, "no mem buffer\n");
-            nErrors++;
+            Error("out of memory");
             goto exit;
         }
     memset(memory, 0x01, 0x10000);
@@ -5137,7 +5510,8 @@ int main(int argc, char *argv[])
             out = fopen(outname,"w");
             if (!out)
                 {
-                    fprintf(stderr, "can't open %s\n", outname);
+                    Error("cannot open output file %s: %s",
+                          Visible(outname), strerror(errno));
                     return 1;
                 }
             fprintf(out,
@@ -5161,10 +5535,7 @@ int main(int argc, char *argv[])
 
     /* load initial file                 */
     if (fname && loadfile(fname, &load, offset, out))
-        {
-            fprintf(stderr, "Error loading %s\n", fname);
-            return 1;
-        }
+        return 1;                           /* loadfile() reported the problem   */
 
     /*****************************/
     /* RB: insert system vectors */
@@ -5296,6 +5667,19 @@ int main(int argc, char *argv[])
                         }
                 }
         }  
+
+    for (pc = 0x0000; pc <= 0xFFFF; pc++)   /* anything loaded at all?           */
+        if (IS_USED(pc))
+            break;
+    if (pc > 0xFFFF)
+        {
+            if (fname)
+                Error("nothing to disassemble: %s contains no data", Visible(fname));
+            else
+                Error("nothing to disassemble: no input file given, "
+                      "and the info file doesn't load one with FILE");
+            goto exit;
+        }
 
     if (begin > 0xFFFF)                     /* make sure begin and end are set   */
         {
