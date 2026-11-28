@@ -133,9 +133,11 @@ Anything following an asterisk (<b>*</b>) is interpreted as a comment.</p>
       Can be used instead of the command line parameter for the file name;
 	  this can, for example, be useful if you want to generate a listing for a
 	  bunch of small EPROMs that cover a continuous memory area.</dd>
-  <dt><b>option <i>option [value]</i></b></dt>
+  <dt><b>option <i>option [value] [option [value]]...</i></b></dt>
   <dd><i>option</i> is one of the options listed above, just without the leading
-      hyphen (-).</dd>
+      hyphen (-).<br>
+      Several options can be given on one line, just like on the command line,
+      for example <tt>option 6800 noflex asc begin F000 out mek.dis</tt>.</dd>
   <dt><b>code <i>addr[-addr]</i></b></dt>
   <dd>defines the given address (range) as containing code.</dd>
   <dt><b>data <i>addr[-addr]</i></b></dt>

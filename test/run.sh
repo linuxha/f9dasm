@@ -166,6 +166,23 @@ else
     echo "FAIL: out_info_option: info file 'option out' not honoured"
 fi
 
+# several options on one "option" line (with a trailing comment) must act
+# like the same options given one per line
+printf 'option 6800\noption asc\noption noaddr\noption cchar #\noption out %s\n' \
+    "$OUT/opt_single.asm" > optsingle.nfo
+printf 'option 6800 asc noaddr cchar # out %s * trailing comment\n' \
+    "$OUT/opt_multi.asm" > optmulti.nfo
+rm -f "$OUT/opt_single.asm" "$OUT/opt_multi.asm"
+"$F9" -info optsingle.nfo skip.bin > /dev/null 2>&1
+"$F9" -info optmulti.nfo skip.bin > /dev/null 2>&1
+if [ -s "$OUT/opt_multi.asm" ] && grep -q '^#' "$OUT/opt_multi.asm" &&
+   cmp -s "$OUT/opt_single.asm" "$OUT/opt_multi.asm"; then
+    pass=$((pass + 1))
+else
+    fail=$((fail + 1)); failed="$failed info_multi_option"
+    echo "FAIL: info_multi_option: several options on one OPTION line not honoured"
+fi
+
 # v NAME EXPECTED-PATTERN PROGRAM : check that "PROGRAM -version" prints a
 # semantic version (MAJOR.MINOR.PATCH with optional +build metadata)
 SEMVER='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
