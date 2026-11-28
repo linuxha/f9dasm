@@ -4218,6 +4218,8 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
             infoCVector,                          /* CVEC[TOR] addr[-addr]             */
             infoDVector,                          /* DVEC[TOR] addr[-addr]             */
 
+            infoPRE,                      	/*  */
+            infoPOST,
 
             infoEnd,                              /* END (processing this file)        */
         };
@@ -4281,6 +4283,9 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
             { "DVECTOR",      infoDVector },
             { "DVEC",         infoDVector },
 
+            /* NJC: */
+            { "PRE",          infoPRE },
+            { "POST",         infoPOST },
 
             { "END",          infoEnd },
         };
