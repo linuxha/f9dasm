@@ -2162,6 +2162,17 @@ char *label_string(word W, int bUseLabel, word addr) {
 }
 
 /*****************************************************************************/
+/* Non-representable encodings                                               */
+/*****************************************************************************/
+
+/* Set by index_string() / DasmDecode() when the instruction's bytes have    */
+/* no source form that an assembler would turn back into the SAME bytes      */
+/* (e.g. PCR postbytes with register bits set); Dasm() then outputs FCB.     */
+static const char *szBadEnc = NULL;
+/* Decoded form + reason for an instruction output as FCB, shown as comment */
+static char szDasmNote[OPERAND_BUF + 64] = "";
+
+/*****************************************************************************/
 /* index_string : converts index to string                                   */
 /*****************************************************************************/
 
@@ -2174,9 +2185,16 @@ unsigned index_string(char *buffer, unsigned pc) {
     unsigned PC = pc;
     byte bGetLabel;
 
-    T = ARGBYTE(PC);
+    byte P;                                 /* the postbyte itself               */
+
+    P = T = ARGBYTE(PC);
     PC++;
     R = reg[(T >> 5) & 0x03];
+
+    /* PC-relative modes ignore the register bits, so only 00 can be       */
+    /* reproduced by an assembler                                            */
+    if (((P & 0x8E) == 0x8C) && (P & 0x60))
+        szBadEnc = "PCR postbyte with register bits set";
 
     if (T & 0x80)
         {
@@ -2219,18 +2237,25 @@ unsigned index_string(char *buffer, unsigned pc) {
                       references should be qualified with "<" to assure they're not treated
                       as Extended by the Assembler.
                     */
-                    if (rels[PC - 1])
-                        {
-                            W = (int)((char)T) + rels[PC - 1];
-                            /* "<" needed for forward declaration*/
-                            sprintf(buf,
-                                    ((W > PC) || (rels[PC - 1] > PC)) ? "<%s,%c" : "%s,%c",
-                                    label_string((word)((int)((char)T)), bGetLabel, (word)(PC - 1)), R);
-                        }
-                    else
-                        sprintf(buf,"%s,%c",
-                                signed_string((int)((char)T), 2, (word)(PC - 1)),
-                                R);
+                    {
+                        /* an assembler would use a 5-bit offset (or none) for   */
+                        /* -16..15, so an 8-bit offset needs the "<" marker      */
+                        int bShort = (((signed char)T >= -16) && ((signed char)T <= 15));
+                        if (rels[PC - 1])
+                            {
+                                W = (int)((char)T) + rels[PC - 1];
+                                /* "<" needed for forward declaration*/
+                                sprintf(buf, "%s%s,%c",
+                                        ((W > PC) || (rels[PC - 1] > PC)) ? "<" :
+                                        bShort ? forcedirectaddr : "",
+                                        label_string((word)((int)((char)T)), bGetLabel, (word)(PC - 1)), R);
+                            }
+                        else
+                            sprintf(buf,"%s%s,%c",
+                                    bShort ? forcedirectaddr : "",
+                                    signed_string((int)((char)T), 2, (word)(PC - 1)),
+                                    R);
+                    }
                     break;
                 case 0x09:
                     bGetLabel = !IS_CONST(PC);
@@ -2299,7 +2324,9 @@ unsigned index_string(char *buffer, unsigned pc) {
                     {
                         signed char c = (signed char)ARGBYTE(PC);
                         PC++;
-                        sprintf(buf,"[%s,%c]",
+                        /* [$00,R] would be assembled as [,R]                    */
+                        sprintf(buf,"[%s%s,%c]",
+                                c ? "" : forcedirectaddr,
                                 signed_string(c, 2, (word)(PC - 1)),
                                 R);
                     }
@@ -2308,7 +2335,10 @@ unsigned index_string(char *buffer, unsigned pc) {
                     bGetLabel = !IS_CONST(PC);
                     W = ARGWORD(PC);
                     PC += 2;
-                    sprintf(buf,"[%s,%c]",label_string(W, bGetLabel, (word)(PC - 2)),R);
+                    /* values that fit in 8 bits need the ">" marker         */
+                    sprintf(buf,"[%s%s,%c]",
+                            ((W < 0x80) || (W >= 0xff80)) ? forceextendedaddr : "",
+                            label_string(W, bGetLabel, (word)(PC - 2)),R);
                     break;
                 case 0x1B:
                     sprintf(buf,"[D,%c]",R);
@@ -2445,6 +2475,8 @@ unsigned index_string(char *buffer, unsigned pc) {
             char c = T & 0x1F;
             if (c & 0x10)
                 c |= 0xf0;
+            if (!c)                               /* assemblers always use ",R" here   */
+                szBadEnc = "5-bit offset of 0";
             if (rels[PC - 1])
                 {
                     bGetLabel = !IS_CONST(PC - 1);
@@ -2690,7 +2722,7 @@ unsigned Parse(unsigned pc) {
 /* Dasm : disassemble an instruction                                         */
 /*****************************************************************************/
 
-unsigned Dasm (char *buffer, unsigned pc) {
+static unsigned DasmDecode(char *buffer, unsigned pc) {
     byte O,T,M;
     word W;
     char *I;
@@ -2972,6 +3004,9 @@ unsigned Dasm (char *buffer, unsigned pc) {
                 default :
                     T = ARGBYTE(PC); PC++;
                     sprintf(buffer,"%-7s %s,%s", I, exg_tfr[T >> 4], exg_tfr[T & 0xF]);
+                    if ((!allow_6309_codes) &&      /* 6809 can't mix 8 and 16 bit regs  */
+                        (((T >> 4) < 8) != ((T & 0xF) < 8)))
+                        szBadEnc = "register size mismatch";
                     break;
                 }
             break;
@@ -3064,6 +3099,8 @@ unsigned Dasm (char *buffer, unsigned pc) {
                         strcat(buf, "CC,");
                     if (buf[0] != '\0')
                         buf[strlen(buf)-1]='\0';
+                    else
+                        szBadEnc = "empty register list";
                     sprintf(buffer,"%-7s %s", I, buf);
                     break;
                 }
@@ -3185,6 +3222,52 @@ unsigned Dasm (char *buffer, unsigned pc) {
         optdelimbar = TRUE;
 
     return (PC - pc);
+}
+
+/*****************************************************************************/
+/* Dasm : disassembles one instruction into buffer, returns its length.      */
+/*        If the bytes can't be represented in a way that an assembler would */
+/*        turn back into exactly the same bytes (invalid postbyte, undefined */
+/*        register code, undocumented opcode, ...), an FCB is output instead */
+/*        and the decoded form goes to szDasmNote for the comment.           */
+/*****************************************************************************/
+
+unsigned Dasm(char *buffer, unsigned pc) {
+    unsigned add, i;
+    int n;
+
+    szBadEnc = NULL;
+    szDasmNote[0] = '\0';
+    add = DasmDecode(buffer, pc);
+
+    if ((!szBadEnc) && (strstr(buffer, "??")))
+        szBadEnc = "invalid encoding";
+    if ((!szBadEnc) && (!strncmp(buffer, "RESET", 5)) &&
+        ((!buffer[5]) || (buffer[5] == ' ')))
+        szBadEnc = "undocumented opcode";
+
+    if (szBadEnc)
+        {
+            char *p = buffer;                   /* collapse the mnemonic padding    */
+            char *q;
+            snprintf(szDasmNote, sizeof(szDasmNote), "%s", buffer);
+            for (q = szDasmNote; *q; q++)
+                {
+                    if ((*q == ' ') && (q[1] == ' '))
+                        {
+                            memmove(q, q + 1, strlen(q));
+                            q--;
+                        }
+                }
+            n = strlen(szDasmNote);
+            snprintf(szDasmNote + n, sizeof(szDasmNote) - n, " (%s)", szBadEnc);
+
+            p += sprintf(p, "%-7s ", "FCB");
+            for (i = 0; i < add; i++)
+                p += sprintf(p, "%s%s", i ? "," : "",
+                             number_string(memory[(pc + i) & 0xFFFF], 2, (word)(pc + i)));
+        }
+    return add;
 }
 
 /*****************************************************************************/
@@ -5941,6 +6024,7 @@ int main(int argc, char *argv[])
         {
             char *slabel = NULL;
             int llen = 0;
+            int bNote = FALSE;                    /* comment for an FCB'd instruction  */
             optdelimbar = FALSE;
 
             if (IS_LABEL(pc))
@@ -6031,14 +6115,15 @@ int main(int argc, char *argv[])
             else
                 {
                     add = Dasm(buf, pc);
+                    bNote = (emitComments && szDasmNote[0]);
   
-                    if (nComment || lcomments[pc])
+                    if (nComment || lcomments[pc] || bNote)
                         llen += fprintf(out,"%-32s",buf);
                     else
                         llen += fprintf(out,"%s",buf);
                 }
 
-            if (emitComments && (nComment || lcomments[pc]))
+            if (emitComments && (nComment || lcomments[pc] || bNote))
                 llen += fprintf(out, " %c", cCommChar);
             if (showaddr)
                 llen += fprintf(out,"%04X: ", pc);
@@ -6048,7 +6133,7 @@ int main(int argc, char *argv[])
                         {
                             for (i = 0; i < (int)add; i++)
                                 llen += fprintf(out,"%02X ", memory[(pc + i)&0xFFFF]);
-                            if (showasc || lcomments[pc])
+                            if (showasc || lcomments[pc] || bNote)
                                 for (; i < 5; i++)
                                     llen += fprintf(out,"   ");
                         }
@@ -6061,7 +6146,7 @@ int main(int argc, char *argv[])
                                     llen += fprintf(out, "%c", ((b >= 0x20) && (b <= 0x7e)) ? b : '.');
                                 }
                             llen += fprintf(out, "'");
-                            if (emitComments && lcomments[pc])
+                            if (emitComments && (lcomments[pc] || bNote))
                                 {
                                     for (; i < 5; i++)
                                         llen += fprintf(out, " ");
@@ -6075,6 +6160,8 @@ int main(int argc, char *argv[])
                         llen += fprintf(out, " ");
                     llen += fprintf(out,"%s", lcomments[pc]);
                 }
+            if (bNote)                            /* decoded form of an FCB'd opcode   */
+                llen += fprintf(out, " %s", szDasmNote);
 
             pc += add;
             fprintf(out, "\n");
