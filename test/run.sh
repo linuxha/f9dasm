@@ -9,6 +9,9 @@
 # its standard (non-RB) variant, independent of the Makefile's CCFLAGS, so
 # the expected output doesn't depend on local build settings.
 # All test input files are generated below, so no binaries are checked in.
+# The version number in the banner is replaced by <version>, so a version
+# bump doesn't change the expected results; the version checks at the end
+# verify that every program reports a valid semantic version instead.
 
 cd "$(dirname "$0")/.." || exit 2
 TOP=$(pwd)
@@ -20,7 +23,11 @@ UPDATE=0
 rm -rf "$OUT"
 mkdir -p "$OUT/in" "$EXP" || exit 2
 
-${CC:-cc} -O2 -Wall -Wextra -o "$OUT/f9dasm" f9dasm.c || { echo "build failed"; exit 2; }
+for p in f9dasm hex2bin mot2bin cmd2mot; do
+    ${CC:-cc} -O2 -Wall -Wextra -o "$OUT/$p" $p.c || { echo "build of $p failed"; exit 2; }
+done
+${CC:-cc} -O2 -Wall -Wextra -D RB_VARIANT=1 -o "$OUT/f9dasm-rb" f9dasm.c ||
+    { echo "build of f9dasm (RB variant) failed"; exit 2; }
 F9="$OUT/f9dasm"
 
 # bin FILE HEXBYTES... : write the given hex bytes to FILE
@@ -104,7 +111,7 @@ t() {
     "$F9" "$@" > "$OUT/stdout" 2> "$OUT/stderr"
     rc=$?
     {
-        cat "$OUT/stdout"
+        sed -E 's/(f9dasm: .* Disassembler V)[^ ]+$/\1<version>/' "$OUT/stdout"
         echo "--- stderr"
         cat "$OUT/stderr"
         echo "--- exit $rc"
@@ -147,10 +154,35 @@ t err_unknown_opt   -bogus skip.bin
 t err_bad_hex       -begin xyz skip.bin
 t err_missing_file  nosuch.bin
 
+# v NAME EXPECTED-PATTERN PROGRAM : check that "PROGRAM -version" prints a
+# semantic version (MAJOR.MINOR.PATCH with optional +build metadata)
+SEMVER='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+v() {
+    got=$("$3" -version 2>&1); rc=$?
+    if [ $rc = 0 ] && echo "$got" | grep -Eqx "$2"; then
+        pass=$((pass + 1))
+    else
+        fail=$((fail + 1)); failed="$failed $1"
+        echo "FAIL: $1: got '$got' (exit $rc)"
+    fi
+}
+for p in f9dasm hex2bin mot2bin cmd2mot; do
+    v version_$p "$p $SEMVER" "$OUT/$p"
+done
+v version_f9dasm_rb "f9dasm $SEMVER\+RB" "$OUT/f9dasm-rb"
+# the banner must show the same version as -version
+want=$("$F9" -version | cut -d' ' -f2)
+if "$F9" nosuch.bin 2> /dev/null | grep -q "Disassembler V$want\$"; then
+    pass=$((pass + 1))
+else
+    fail=$((fail + 1)); failed="$failed version_banner"
+    echo "FAIL: version_banner: banner doesn't show V$want"
+fi
+
 echo
 if [ $UPDATE = 1 ]; then
-    echo "updated $pass expected results in test/expected/"
-    exit 0
+    echo "updated $(ls "$EXP" | wc -l | tr -d ' ') expected results in test/expected/"
+    [ $fail = 0 ]; exit
 fi
 echo "$pass passed, $fail failed${failed:+:$failed}"
 [ $fail = 0 ]

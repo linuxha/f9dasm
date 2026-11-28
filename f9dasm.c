@@ -124,12 +124,34 @@
                     See
                      https://github.com/Arakula/f9dasm/issues/24
                     for details.
+   V1.84.0 2026-11-28 Switched to semantic versioning (MAJOR.MINOR.PATCH);
+                    the Rainer Buchty variant is marked as build metadata
+                    ("+RB") instead of a pre-release tag ("-RB").
+                    -version option added.
+                    Fixed buffer overflows in the HEX, S-record and FLEX
+                    loaders and in label_string, out-of-bounds reads for
+                    data ending at $FFFF, CRLF info files, 6301 handling
+                    (vectors, SETDP, -conv, AIM/OIM/EIM/TIM indexed),
+                    labels inside instructions, and encodings without an
+                    exact source form (now output as FCB).
+                    Diagnostics now go to stderr as one-line messages, and
+                    the exit code is 1 when an error occurred.
 */
 
-#define ID  "1.83"
+/* Semantic versioning (https://semver.org):
+   MAJOR - incompatible changes to options, info file syntax or output
+   MINOR - new features, backwards compatible
+   PATCH - bug fixes only                                                    */
+#define VERSION_MAJOR 1
+#define VERSION_MINOR 84
+#define VERSION_PATCH 0
+
+#define STR_(x) #x
+#define STR(x)  STR_(x)
+#define ID  STR(VERSION_MAJOR) "." STR(VERSION_MINOR) "." STR(VERSION_PATCH)
 
 #if RB_VARIANT
-#define VERSION ID "-RB"
+#define VERSION ID "+RB"                /* build metadata, not a pre-release */
 #else
 #define VERSION ID
 #endif
@@ -443,6 +465,7 @@ enum                                    /* available options                 */
         OPTION_NOCOMMENT,
         OPTION_6800,
         OPTION_HELP,
+        OPTION_VERSION,
         OPTION_6801,
         OPTION_FCC,
         OPTION_NOFCC,
@@ -494,6 +517,7 @@ static struct
         { "6808",      OPTION_6800 },
         { "6809",      OPTION_6809 },
         { "help",      OPTION_HELP },
+        { "version",   OPTION_VERSION },
         { "fcc",       OPTION_FCC },
         { "nofcc",     OPTION_NOFCC },
         { "omitzero",  OPTION_OMITZERO },
@@ -3591,6 +3615,7 @@ void usage(int nQuit) {
            " -noforced  - don't set forced direct / extended addressing markers\n"
            " -ldchar    - label delimiter character [ ]\n"
            " -help      - output more extensive help and quit\n"
+           " -version   - show the version number and quit\n"
            "All values should be entered in hexadecimal\n",
            cCommChar);
 
@@ -3839,6 +3864,9 @@ int ParseOption(char *name, char *value) {
         case OPTION_HELP :
             usage(0);
             infousage();
+            exit(0);
+        case OPTION_VERSION :
+            printf("f9dasm " VERSION "\n");
             exit(0);
         default:
             UsageError("unknown %s", OptName(name));
@@ -5651,6 +5679,13 @@ int main(int argc, char *argv[])
     int fvec = FALSE;         /* RB: found vector declaration in label file */
     char buf[OPERAND_BUF];                 /* Dasm() output buffer            */
     FILE *out = stdout;
+
+    for (i = 1; i < argc; ++i)              /* -version: just the version number */
+        if (!strcmp(argv[i], "-version") || !strcmp(argv[i], "--version"))
+            {
+                printf("f9dasm " VERSION "\n");
+                return 0;
+            }
 
     printf(";* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V" VERSION "\n");
 
