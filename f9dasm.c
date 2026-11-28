@@ -283,6 +283,7 @@ int showIndexedModeZeroOperand = FALSE;
 char *fname = NULL, *outname = NULL, *infoname = NULL;
 unsigned begin = 0x10000, end = 0x10000, offset = 0, lastload = (unsigned)-1;
 int load = -1;
+int nErrors = 0;                       /* # errors; nonzero -> exit code 1  */
 static char *loaded[200] = {0};
 char *sLoadType = "";
 /* RB: get a divider after BRA/JMP/SWIx/RTS/RTI/PULx PC */
@@ -3317,7 +3318,8 @@ void infousage(void) {
 /*****************************************************************************/
 
 void usage(int nQuit) {
-    printf("Usage: f9dasm [options] <filename>\n"
+    FILE *fp = nQuit ? stderr : stdout;     /* usage errors go to stderr         */
+    fprintf(fp, "Usage: f9dasm [options] <filename>\n"
            "Available options are:\n"
            " -begin     - start disassembly address [offset]\n"
            " -end       - end disassembly address  [auto]\n"
@@ -4330,8 +4332,8 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
     fp = fopen(name, "r");
     if (!fp)
         {
-            printf("Could not open %s\n", name);
-            infousage();
+            fprintf(stderr, "Could not open %s\n", name);
+            nErrors++;
             return;
         }
     while (fgets(szBuf, sizeof(szBuf), fp))
@@ -5116,7 +5118,8 @@ int main(int argc, char *argv[])
         (!lblnames) || (!commentlines) || (!lcomments) ||
         (!rels) || (!phases) || (!dps) || (!remaps))
         {
-            printf("no mem buffer\n");
+            fprintf(stderr, "no mem buffer\n");
+            nErrors++;
             goto exit;
         }
     memset(memory, 0x01, 0x10000);
@@ -5134,7 +5137,7 @@ int main(int argc, char *argv[])
             out = fopen(outname,"w");
             if (!out)
                 {
-                    printf("can't open %s \n",outname);
+                    fprintf(stderr, "can't open %s\n", outname);
                     return 1;
                 }
             fprintf(out,
@@ -5159,7 +5162,7 @@ int main(int argc, char *argv[])
     /* load initial file                 */
     if (fname && loadfile(fname, &load, offset, out))
         {
-            printf("Error loading %s\n", fname);
+            fprintf(stderr, "Error loading %s\n", fname);
             return 1;
         }
 
@@ -5664,5 +5667,5 @@ int main(int argc, char *argv[])
         free(remaps);
     if (szPrepend)
         free(szPrepend);  
-    return 0;
+    return nErrors ? 1 : 0;
 }
