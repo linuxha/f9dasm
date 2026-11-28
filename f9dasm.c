@@ -5736,6 +5736,11 @@ int main(int argc, char *argv[])
     memset(dps, 0x01, 0x10000 * sizeof(short));
     memset(remaps, 0x00, 0x10000 * sizeof(int));
 
+    if (infoname)                           /* first get options from info file  */
+        optionsinfo(infoname);                /* (may be needed before load)       */
+
+    /* open the output file only now, so that an "option out" in the info  */
+    /* file is honoured as well as -out on the command line                */
     if (outname)
         {
             out = fopen(outname,"w");
@@ -5749,9 +5754,6 @@ int main(int argc, char *argv[])
                     "%c f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V" VERSION "\n",
                     cCommChar);
         }
-
-    if (infoname)                           /* first get options from info file  */
-        optionsinfo(infoname);                /* (may be needed before load)       */
 
     for (i = 0;                             /* remove loaded information         */
          i < (int)ARRAY_SIZE(loaded) && loaded[i];

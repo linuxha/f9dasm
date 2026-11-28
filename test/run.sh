@@ -154,6 +154,18 @@ t err_unknown_opt   -bogus skip.bin
 t err_bad_hex       -begin xyz skip.bin
 t err_missing_file  nosuch.bin
 
+# "option out" in an info file must write the same file as -out
+printf 'option out %s\n' "$OUT/out_info.asm" > outopt.nfo
+rm -f "$OUT/out_cl.asm" "$OUT/out_info.asm"
+"$F9" -out "$OUT/out_cl.asm" skip.bin > /dev/null 2>&1
+"$F9" -info outopt.nfo skip.bin > /dev/null 2>&1
+if [ -s "$OUT/out_info.asm" ] && cmp -s "$OUT/out_cl.asm" "$OUT/out_info.asm"; then
+    pass=$((pass + 1))
+else
+    fail=$((fail + 1)); failed="$failed out_info_option"
+    echo "FAIL: out_info_option: info file 'option out' not honoured"
+fi
+
 # v NAME EXPECTED-PATTERN PROGRAM : check that "PROGRAM -version" prints a
 # semantic version (MAJOR.MINOR.PATCH with optional +build metadata)
 SEMVER='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
