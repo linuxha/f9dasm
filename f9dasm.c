@@ -145,6 +145,13 @@
 
 #define ARRAY_SIZE(x) (sizeof(x)/sizeof(x[0]))
 
+/* Label name length limit for info file LABEL / USEDLABEL directives.      */
+/* label_string() can build "label-baselabel" (2*LABEL_MAX+1 chars), and    */
+/* the formatting buffers add operand decoration around that, so:           */
+#define LABEL_MAX   100                 /* max. label name length            */
+#define LABEL_BUF   256                 /* label_string() result buffer      */
+#define OPERAND_BUF 512                 /* index_string() / Dasm() buffers   */
+
 #define MEMORY(address)  (memory[(address)&0xffff])
 #define OPCODE(address)  MEMORY(address)
 #define ARGBYTE(address) MEMORY(address)
@@ -2085,41 +2092,48 @@ char *signed_string(int W, int nDigits, word addr)
 /*****************************************************************************/
 
 char *label_string(word W, int bUseLabel, word addr) {
-    static char szOut[256];
+    static char szOut[LABEL_BUF];
     word Wrel = W + rels[addr];
     char *p;
+    char *pchk;
+    size_t nLen, nRest;
     /* get label name                    */
     p = (bUseLabel) ? label_at(Wrel) : NULL;
     if ((Wrel == W) && (p))                 /* if there and absolute             */
         return p;                             /* return it                         */
 
+    /* NB: all writes into szOut are length-checked; with label names       */
+    /* limited to LABEL_MAX characters, nothing is ever truncated.           */
     if (p)
-        strcpy(szOut, p);
+        snprintf(szOut, sizeof(szOut), "%s", p);
     else if (bUseLabel && IS_CLABEL(Wrel))
-        sprintf(szOut, "Z%04X", Wrel);
+        snprintf(szOut, sizeof(szOut), "Z%04X", Wrel);
     else if (bUseLabel && IS_DLABEL(Wrel))
-        sprintf(szOut, "M%04X", Wrel);
+        snprintf(szOut, sizeof(szOut), "M%04X", Wrel);
     else
-        strcpy(szOut, number_string(Wrel, 4, addr));
+        snprintf(szOut, sizeof(szOut), "%s", number_string(Wrel, 4, addr));
 
-    if (Wrel != W)                          /* if it's relative addressing       */
+    nLen = strlen(szOut);
+    if ((Wrel != W) &&                      /* if it's relative addressing       */
+        (nLen + 2 < sizeof(szOut)))         /* (and there's room for "-x")       */
         {
-            char *pchk;
             int nInvert;
             word wDiff = Wrel - W;                /* get difference                    */
 
             Wrel = rels[addr];
-            strcat(szOut, "-");
+            szOut[nLen++] = '-';
+            szOut[nLen] = '\0';
             nInvert = 1;
-            pchk = szOut + strlen(szOut);
+            pchk = szOut + nLen;
+            nRest = sizeof(szOut) - nLen;
             /* get base name                     */
             p = (bUseLabel) ? label_at(Wrel) : NULL;
             if (p)
-                strcpy(pchk, p);
+                snprintf(pchk, nRest, "%s", p);
             else if (bUseLabel && IS_CLABEL(Wrel))
-                sprintf(pchk, "Z%04X", Wrel);
+                snprintf(pchk, nRest, "Z%04X", Wrel);
             else if (bUseLabel && IS_DLABEL(Wrel))
-                sprintf(pchk, "M%04X", Wrel);
+                snprintf(pchk, nRest, "M%04X", Wrel);
             else
                 {
                     if (wDiff & 0x8000)                 /* if negative displacement          */
@@ -2128,7 +2142,7 @@ char *label_string(word W, int bUseLabel, word addr) {
                             nInvert = 0;                      /* so invert the sign                */
                             Wrel = (word) (-((short)Wrel));   /* and make the number positive      */
                         }
-                    strcpy(pchk, number_string(Wrel, 4, addr));
+                    snprintf(pchk, nRest, "%s", number_string(Wrel, 4, addr));
                 }
 
             if (nInvert)                          /* if inverting necessary,           */
@@ -2156,7 +2170,7 @@ unsigned index_string(char *buffer, unsigned pc) {
     word W;
     word Wrel;
     char R;
-    char buf[256];
+    char buf[OPERAND_BUF];
     unsigned PC = pc;
     byte bGetLabel;
 
@@ -2680,7 +2694,7 @@ unsigned Dasm (char *buffer, unsigned pc) {
     byte O,T,M;
     word W;
     char *I;
-    char buf[256];
+    char buf[OPERAND_BUF];
     unsigned PC = pc;
     char bGetLabel;
     int dp = GetDirPage(pc);
@@ -4900,6 +4914,13 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                                 Error("%s: missing label name", ltype);
                                 break;
                             }
+                        if (((nType == infoLabel) || (nType == infoUsedLabel)) &&
+                            (strlen(p) > LABEL_MAX))
+                            {
+                                Error("%s: label name %s is longer than %d characters",
+                                      ltype, Visible(p), LABEL_MAX);
+                                break;
+                            }
                         for (nScanned = nFrom; nScanned <= nTo; nScanned++)
                             {
                                 if (nType == infoLabel)         /* if setting a label,               */
@@ -5482,7 +5503,7 @@ int main(int argc, char *argv[])
     int lastwasdata = FALSE;  /* RB: get a divider between data and code */
 #endif
     int fvec = FALSE;         /* RB: found vector declaration in label file */
-    char buf[256];
+    char buf[OPERAND_BUF];                 /* Dasm() output buffer            */
     FILE *out = stdout;
 
     printf(";* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V" VERSION "\n");
