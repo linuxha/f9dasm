@@ -104,7 +104,8 @@ int done = 0;
 int nBytes = 0;
 int begin = 0xffff;
 int end = 0;
-int load = -1;
+int load = -1;                          /* entry point; not needed for a    */
+(void)load;                             /* binary image, so only parsed     */
 
 if ((c = fgetc(f)) == EOF)              /* look whether starting with 'S'    */
   return FALSE;

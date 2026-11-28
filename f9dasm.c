@@ -5349,7 +5349,7 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                 case infoPrepComm :                 /* PREPCOMM [addr[-addr]] comment    */
                     if (!emitComments)
                         break;
-                    /* otherwise fall through to... */
+                    /* fall through - otherwise handled like INSERT/PREPEND */
                 case infoInsert :                   /* INSERT [addr[-addr]] text         */
                 case infoPrepend :                  /* PREPEND [addr[-addr]] line        */
                     nScanned = Scan2Hex(p, &nFrom, &nTo);
@@ -5645,7 +5645,7 @@ int main(int argc, char *argv[])
     unsigned pc, add;
     int i, n, nComment, curdp, curphase = -1;
 #if RB_VARIANT
-    int isautolabel;
+    int isautolabel = FALSE;
     int lastwasdata = FALSE;  /* RB: get a divider between data and code */
 #endif
     int fvec = FALSE;         /* RB: found vector declaration in label file */
