@@ -1533,6 +1533,15 @@ char *block_r[] =
 
 char reg[] = { 'X', 'Y', 'U', 'S' };
 
+/* CPU family checks - use these instead of comparing "codes" directly, so  */
+/* that all 8-bit 6800 derivatives (6800/02/08, 6801/03, 6301/03) are       */
+/* treated alike: they have no direct page register, no 6809-style          */
+/* convenience mnemonics, and the 6801/6301 share the same vector layout.   */
+#define IS_6800_FAMILY() ((codes == m6800_codes) || \
+                          (codes == m6801_codes) || \
+                          (codes == m6301_codes))
+#define HAS_6801_VECTORS() ((codes == m6801_codes) || (codes == m6301_codes))
+
 byte *codes            = m6809_codes;
 byte *codes10          = m6809_codes10;
 byte *codes11          = m6809_codes11;
@@ -3673,8 +3682,8 @@ int ParseOption(char *name, char *value) {
             useFlex = FALSE;
             break;
         case OPTION_CONV :
-            /* only if not in 6800 mode          */
-            useConvenience = (codes != m6800_codes  && codes != m6801_codes);
+            /* only if not in 6800/6801/6301 mode */
+            useConvenience = !IS_6800_FAMILY();
             break;
         case OPTION_NOCONV :
             useConvenience = FALSE;
@@ -5015,9 +5024,8 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
                     }
                     break;
                 case infoSetDP :                    /* SETDP [addr[-addr]] dp            */
-                    if (codes == m6800_codes ||       /* this is not for M6800!            */
-                        codes == m6801_codes)
-                        Warning("%s ignored: the 6800/6801 has no direct page register", ltype);
+                    if (IS_6800_FAMILY())             /* this is not for M6800!            */
+                        Warning("%s ignored: the 6800/6801/6301 has no direct page register", ltype);
                     else
                         {
                             char *laddr = p;
@@ -5632,7 +5640,7 @@ int main(int argc, char *argv[])
                     lblnames[pc]=malloc(16);
                     lblnames[vaddr]=malloc(16);
 
-                    if(codes==m6801_codes)
+                    if (HAS_6801_VECTORS())
                         {
                             sprintf(lblnames[pc],    "svec_%s", vec_6801[(pc>>1)&7]);
                             sprintf(lblnames[vaddr], "hdlr_%s", vec_6801[(pc>>1)&7]);
@@ -5839,7 +5847,7 @@ int main(int argc, char *argv[])
 #endif
 
     curdp = dirpage;                        /* start with global direct page     */
-    if ((curdp != 0) && (codes != m6800_codes) && (codes != m6801_codes))
+    if ((curdp != 0) && !IS_6800_FAMILY())
         {
             if (curdp > 0)
                 fprintf(out, "        %-7s $%02X\n\n", "SETDP", curdp);
@@ -5886,8 +5894,7 @@ int main(int argc, char *argv[])
 #endif
                 }
 
-            if (codes != m6800_codes &&           /* deal with SETDP ranges            */
-                codes != m6801_codes)
+            if (!IS_6800_FAMILY())                /* deal with SETDP ranges            */
                 {
                     int newdp = GetDirPage(pc);
                     if (newdp != curdp)
