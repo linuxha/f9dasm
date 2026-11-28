@@ -5491,6 +5491,50 @@ void processinfo(char *name, FILE *outfile, int *FoundVectors)
 }
 
 /*****************************************************************************/
+/* ShowInnerLabels : defines labels that point INTO the line just output,    */
+/*                   e.g. the target of a "skip byte" trick like             */
+/*                       1002: 8C 86 02  CMPX #$8602  ; hides LDA #$02       */
+/*                   Such a label is referenced, but would otherwise never   */
+/*                   be defined, so the output wouldn't reassemble. It's     */
+/*                   defined relative to the location counter after the      */
+/*                   line ("EQU *-n"), which also works in PHASEd areas.     */
+/*****************************************************************************/
+
+static void ShowInnerLabels(FILE *out, unsigned pc, unsigned add)
+{
+    unsigned i;
+
+    for (i = 1; (i < add) && (pc + i <= 0xFFFF); i++)
+        {
+            unsigned addr = pc + i;
+            char *p;
+            int llen;
+
+            if ((!IS_USED(addr)) ||               /* unused bytes get an EQU in the    */
+                (!IS_LABEL(addr)))                /* "Used Labels" section instead     */
+                continue;
+            p = label_string((word)addr, 1, (word)addr);
+            if ((strchr(p, '+')) ||               /* "label+n" expressions need no     */
+                (strchr(p, '-')))                 /* definition (same as at line start)*/
+                continue;
+#if RB_VARIANT
+            llen = fprintf(out, "%-24s\tEQU\t*-%u", p, add - i);
+#else
+            llen = fprintf(out, "%-7s EQU     *-%u", p, add - i);
+#endif
+            if (emitComments && (showaddr || showhex || showasc))
+                {
+                    if (llen < 40)
+                        fprintf(out, "%*s", 40 - llen, "");
+                    fprintf(out, " %c%04X: (label inside previous %s)",
+                            cCommChar, addr,
+                            (IS_CONST(pc) || IS_DATA(pc)) ? "data" : "instruction");
+                }
+            fprintf(out, "\n");
+        }
+}
+
+/*****************************************************************************/
 /* main : main program function                                              */
 /*****************************************************************************/
 
@@ -6035,6 +6079,7 @@ int main(int argc, char *argv[])
             pc += add;
             fprintf(out, "\n");
             llen = 0;
+            ShowInnerLabels(out, pc - add, add);  /* labels pointing into that line    */
 
 #if 1
             while ((pc <= end) &&                 /* skip unused bytes                 */
