@@ -1,0 +1,51 @@
+;* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V1.83
+;* Loaded binary file ihexcross.hex
+
+;****************************************************
+;* Used Labels                                      *
+;****************************************************
+
+
+;****************************************************
+;* Program Code / Data Areas                        *
+;****************************************************
+
+        ORG     $0000
+
+        ABX                              ;0000: 3A             ':'
+M0001   LEAY    -$10,Y                   ;0001: 31 30          '10'
+        RORA                             ;0003: 46             'F'
+        RORA                             ;0004: 46             'F'
+        RORA                             ;0005: 46             'F'
+        FCB     $38                      ;0006: 38             '8'
+        LEAX    -$10,Y                   ;0007: 30 30          '00'
+        LEAY    -$0E,Y                   ;0009: 31 32          '12'
+        LEAY    -$0E,Y                   ;000B: 31 32          '12'
+        LEAY    -$0E,Y                   ;000D: 31 32          '12'
+        LEAY    -$0E,Y                   ;000F: 31 32          '12'
+        LEAY    -$0E,Y                   ;0011: 31 32          '12'
+        LEAY    -$0E,Y                   ;0013: 31 32          '12'
+        LEAY    -$0E,Y                   ;0015: 31 32          '12'
+        LEAY    -$0E,Y                   ;0017: 31 32          '12'
+        LEAY    -$0E,Y                   ;0019: 31 32          '12'
+        LEAY    -$0E,Y                   ;001B: 31 32          '12'
+        LEAY    -$0E,Y                   ;001D: 31 32          '12'
+        LEAY    -$0E,Y                   ;001F: 31 32          '12'
+        LEAY    -$0E,Y                   ;0021: 31 32          '12'
+        LEAY    -$0E,Y                   ;0023: 31 32          '12'
+        LEAY    -$0E,Y                   ;0025: 31 32          '12'
+        LEAY    -$0E,Y                   ;0027: 31 32          '12'
+        LEAX    $0A,X                    ;0029: 30 0A          '0.'
+        ABX                              ;002B: 3A             ':'
+        LEAX    -$10,Y                   ;002C: 30 30          '00'
+        LEAX    -$10,Y                   ;002E: 30 30          '00'
+        LEAX    -$10,Y                   ;0030: 30 30          '00'
+        LEAX    -$0F,Y                   ;0032: 30 31          '01'
+        RORA                             ;0034: 46             'F'
+        RORA                             ;0035: 46             'F'
+        DEC     M0001                    ;0036: 0A 01          '..'
+
+        END
+--- stderr
+f9dasm: error: 'ihexcross.hex' looks like a HEX file, but line 1: 16 bytes at $FFF8 run past $FFFF; loading it as a raw binary instead
+--- exit 1

@@ -1,0 +1,32 @@
+;* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V1.83
+;* Loaded binary file skip.bin
+
+;****************************************************
+;* Used Labels                                      *
+;****************************************************
+
+M8602   EQU     $8602
+
+;****************************************************
+;* Program Code / Data Areas                        *
+;****************************************************
+
+        ORG     $1000
+
+        LDA     #$01                     ;1000: 86 01          '..'
+        CMPX    #M8602                   ;1002: 8C 86 02       '...'
+Z1003   EQU     *-2                      ;1003: (label inside previous instruction)
+        BEQ     Z1003                    ;1005: 27 FC          ''.'
+        RTS                              ;1007: 39             '9'
+
+        END
+--- stderr
+f9dasm: bad.nfo:3: warning: unknown directive 'CDOE' ignored
+f9dasm: bad.nfo:4: error: DATA: start address 2000 is after end address 1000
+f9dasm: bad.nfo:5: error: LABEL: missing label name
+f9dasm: bad.nfo:6: error: LABEL: missing or invalid address 'zz12'
+f9dasm: bad.nfo:7: error: WORD: address out of range (must be 0..FFFF) in '10000'
+f9dasm: bad.nfo:8: error: REL: missing or invalid base address 'xyz'
+f9dasm: bad.nfo:9: error: PATCH: data value '1FF' out of range (must be 0..FF)
+f9dasm: bad.nfo:10: error: cannot open include file 'nosuch.nfo': No such file or directory
+--- exit 1

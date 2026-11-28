@@ -1,0 +1,23 @@
+;* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V1.83
+;* Loaded Intel HEX file ihextrunc.hex
+
+;****************************************************
+;* Used Labels                                      *
+;****************************************************
+
+Z1006   EQU     $1006
+
+;****************************************************
+;* Program Code / Data Areas                        *
+;****************************************************
+
+        ORG     $1000
+
+        LDA     #$01                     ;1000: 86 01          '..'
+        RTS                              ;1002: 39             '9'
+        BRA     Z1006                    ;1003: 20 01          ' .'
+
+        END
+--- stderr
+f9dasm: warning: 'ihextrunc.hex': line 2 doesn't start with ':'; the rest of the file is ignored
+--- exit 0

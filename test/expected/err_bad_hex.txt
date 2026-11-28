@@ -1,0 +1,5 @@
+;* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V1.83
+--- stderr
+f9dasm: error: option '-begin': 'xyz' is not a hex number
+Try 'f9dasm -help' for more information.
+--- exit 1

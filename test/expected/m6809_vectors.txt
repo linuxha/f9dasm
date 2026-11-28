@@ -1,0 +1,34 @@
+;* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V1.83
+;* Loaded binary file vec.bin
+
+;****************************************************
+;* Used Labels                                      *
+;****************************************************
+
+M00F0   EQU     $00F0
+
+;****************************************************
+;* Program Code / Data Areas                        *
+;****************************************************
+
+        ORG     $FFF0
+
+        SUBB    >M00F0                   ;FFF0: F0 00 F0       '...'
+svec_SWI3 EQU     *-1                    ;FFF2: (label inside previous instruction)
+        FDB     M00F0                    ;FFF3: 00 F0          '..'
+svec_SWI2 EQU     *-1                    ;FFF4: (label inside previous data)
+        FDB     M00F0                    ;FFF5: 00 F0          '..'
+svec_FIRQ EQU     *-1                    ;FFF6: (label inside previous data)
+        FDB     M00F0                    ;FFF7: 00 F0          '..'
+svec_IRQ EQU     *-1                     ;FFF8: (label inside previous data)
+        FDB     M00F0                    ;FFF9: 00 F0          '..'
+svec_SWI EQU     *-1                     ;FFFA: (label inside previous data)
+        FDB     M00F0                    ;FFFB: 00 F0          '..'
+svec_NMI EQU     *-1                     ;FFFC: (label inside previous data)
+        FDB     M00F0                    ;FFFD: 00 F0          '..'
+svec_RST EQU     *-1                     ;FFFE: (label inside previous data)
+        FDB     $0001                    ;FFFF: 00 01          '..'
+
+        END
+--- stderr
+--- exit 0

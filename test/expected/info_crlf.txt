@@ -1,0 +1,25 @@
+;* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V1.83
+;* Loaded binary file skip.bin
+
+;****************************************************
+;* Used Labels                                      *
+;****************************************************
+
+M8602   EQU     $8602
+
+;****************************************************
+;* Program Code / Data Areas                        *
+;****************************************************
+
+        ORG     $0000
+
+; start
+        LDA     #$01                     ;0000: 86 01          '..'
+        CMPX    #M8602                   ;0002: 8C 86 02       '...'
+Inner   EQU     *-2                      ;0003: (label inside previous instruction)
+        BEQ     Inner                    ;0005: 27 FC          ''.'
+        RTS                              ;0007: 39             '9'
+
+        END
+--- stderr
+--- exit 0

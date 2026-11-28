@@ -1,0 +1,22 @@
+;* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V1.83
+;* Loaded binary file dp.bin
+
+;****************************************************
+;* Used Labels                                      *
+;****************************************************
+
+M0020   EQU     $0020
+
+;****************************************************
+;* Program Code / Data Areas                        *
+;****************************************************
+
+        ORG     $0000
+
+        LDAA    M0020                    ;0000: 96 20          '. '
+        RTS                              ;0002: 39             '9'
+
+        END
+--- stderr
+f9dasm: dp.nfo:1: warning: SETDP ignored: the 6800/6801/6301 has no direct page register
+--- exit 0

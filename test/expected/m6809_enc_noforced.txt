@@ -1,0 +1,30 @@
+;* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V1.83
+;* Loaded binary file enc.bin
+
+;****************************************************
+;* Used Labels                                      *
+;****************************************************
+
+M101C   EQU     $101C
+M87B6   EQU     $87B6
+
+;****************************************************
+;* Program Code / Data Areas                        *
+;****************************************************
+
+        ORG     $1000
+
+        FCB     $69,$DA                  ;1000: 69 DA          'i.'     ROL ??? (invalid encoding)
+        FCB     $E0,$FD,$77,$B0          ;1002: E0 FD 77 B0    '..w.'   SUBB [M87B6,PCR] (PCR postbyte with register bits set)
+        FCB     $3E                      ;1006: 3E             '>'      RESET (undocumented opcode)
+        FCB     $1F,$0A                  ;1007: 1F 0A          '..'     TFR D,CC (register size mismatch)
+        FCB     $34,$00                  ;1009: 34 00          '4.'     PSHS  (empty register list)
+        FCB     $6A,$40                  ;100B: 6A 40          'j@'     DEC $00,U (5-bit offset of 0)
+        SUBB    $05,S                    ;100D: E0 E8 05       '...'
+        LDA     [$00,X]                  ;1010: A6 98 00       '...'
+        LDA     [$0005,X]                ;1013: A6 99 00 05    '....'
+        RTS                              ;1017: 39             '9'
+
+        END
+--- stderr
+--- exit 0
