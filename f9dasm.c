@@ -3085,7 +3085,8 @@ unsigned ParseData(unsigned pc) {
 byte ShowMemFlags(unsigned pc) {
     byte wf = 0;
 
-    if ((IS_CODE(pc)) ||                    /* code needs no further inspection  */
+    if ((pc > 0xFFFF) ||                    /* nothing beyond the 64K space      */
+        (IS_CODE(pc)) ||                    /* code needs no further inspection  */
         (!IS_USED(pc)))
         return wf;
 
@@ -3131,7 +3132,7 @@ unsigned ShowData(FILE *out, unsigned pc, int nComment) {
     wfCur = ShowMemFlags(pc) &              /* get flags for current byte        */
         (~(SHMF_LABEL | SHMF_COMMENT)); /* without label & comment flags     */
 
-    for (end = pc + 1; ; end++)             /* find end of block                 */
+    for (end = pc + 1; end <= 0xFFFF; end++) /* find end of block (max. $FFFF)   */
         {
             if(IS_LABEL(end))                     /* RB: don't overrun labels ...      */
                 {                                   /* HS: unless they're displacements! */
