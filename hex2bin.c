@@ -126,7 +126,7 @@ while ((!done) &&
   else if (nBytesOnLine == 0)           /* if end of file                    */
     break;                              /* just break;                       */
   nAddr = GetHex(f,4) + segment;        /* get address for bytes             */
-  if ((nAddr < 0) || (nAddr >= 0x10000)) /* if illegal address               */
+  if ((nAddr < 0) || (nAddr + nBytesOnLine > 0x10000)) /* if illegal address range   */
     { nBytes = -1; break; }             /* return with error                 */
   if (nAddr < begin)                    /* adjust start and end values       */
     begin = nAddr;

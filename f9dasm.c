@@ -3792,21 +3792,28 @@ int IsFlex(FILE *f, byte *memory, int *load)
     unsigned end = 0;
     unsigned i;
     unsigned int ll = 0x10000;
+    int bBadRec = FALSE;
 
     while (ReadFlexRecord(f, &rec))
         {
-            int recsz = GetSize(&rec);
+            /* transfer address records have no length byte */
+            int recsz = IsRecord(&rec) ? GetSize(&rec) : 0;
             unsigned nStart = GetLoadAddress(&rec);
             unsigned nEnd = nStart + recsz - 1;
 
             nRecs++;
-            if (nStart < begin)
-                begin = nStart;
-            if (nEnd > end)
-                end = nEnd;
-
             if (IsRecord(&rec) && recsz > 0)
                 {
+                    if (nEnd > 0xFFFF)                  /* record crosses $FFFF:             */
+                        {                                 /* this ain't no valid FLEX file     */
+                            bBadRec = TRUE;
+                            break;
+                        }
+                    if (nStart < begin)
+                        begin = nStart;
+                    if (nEnd > end)
+                        end = nEnd;
+
                     for (i = nStart; i <= nEnd; i++)    /* mark area as used                 */
                         {
                             SET_USED(i);
@@ -3822,7 +3829,8 @@ int IsFlex(FILE *f, byte *memory, int *load)
                 *load = GetLoadAddress(&rec);
         }
 
-    if (fgetc(f) != EOF)                    /* if not read through the whole file*/
+    if (bBadRec ||                          /* if invalid record found or        */
+        fgetc(f) != EOF)                    /* if not read through the whole file*/
         {
             for (i = begin; i <= end; i++)        /* mark area as UNused               */
                 SET_UNUSED(i);
@@ -3900,7 +3908,7 @@ int IsIntelHex(FILE *f, byte *memory, int *pload)
             else if (nBytesOnLine == 0)           /* if end of file                    */
                 break;                              /* just break;                       */
             nAddr = GetHex(f,4) + segment;        /* get address for bytes             */
-            if ((nAddr < 0) || (nAddr >= 0x10000)) /* if illegal address               */
+            if ((nAddr < 0) || (nAddr + nBytesOnLine > 0x10000)) /* if illegal address range   */
                 { nBytes = -1; break; }             /* return with error                 */
             if (nAddr < (int)begin)               /* adjust start and end values       */
                 begin = nAddr;
@@ -4033,7 +4041,7 @@ int IsMotorolaHex(FILE *f, byte *memory, int *pload)
                     nAddr = GetHex(f,4);              /* get address for bytes             */
                 data16bit:
                     /* this program only deals with 16bit data, so restrict to 0-$FFFF     */
-                    if ((nAddr < 0) || (nAddr >= 0x10000)) /* if illegal address           */
+                    if ((nAddr < 0) || (nAddr + nBytesOnLine > 0x10000)) /* if illegal range */
                         { nBytes = -1; break; }         /* return with error                 */
                     if (nAddr < (int)begin)           /* adjust start and end values       */
                         begin = nAddr;

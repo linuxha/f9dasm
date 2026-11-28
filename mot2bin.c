@@ -140,7 +140,7 @@ while ((!done) &&
       nAddr = GetHex(f,4);              /* get address for bytes             */
     data16bit:
       /* this program only deals with 16bit data, so restrict to 0-$FFFF     */
-      if ((nAddr < 0) || (nAddr >= 0x10000)) /* if illegal address           */
+      if ((nAddr < 0) || (nAddr + nBytesOnLine > 0x10000)) /* if illegal range */
         { nBytes = -1; break; }         /* return with error                 */
       if (nAddr < begin)                /* adjust start and end values       */
         begin = nAddr;
