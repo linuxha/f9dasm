@@ -7,6 +7,9 @@
 #include <string.h>
 #include <ctype.h>
 
+/* Semantic versioning (https://semver.org): MAJOR.MINOR.PATCH               */
+#define VERSION "1.0.0"
+
 #ifndef TYPES
 #define TYPES
 typedef unsigned char  byte;
@@ -60,7 +63,8 @@ void usage(void)
 {
 printf("* Usage: mot2bin [options] <filename>\n"
        "* Available options are:\n"
-       "*  -out    - output file [stdout]\n");
+       "*  -out    - output file [stdout]\n"
+       "*  -version - show the version number and quit\n");
 
 exit(1);
 }
@@ -104,7 +108,8 @@ int done = 0;
 int nBytes = 0;
 int begin = 0xffff;
 int end = 0;
-int load = -1;
+int load = -1;                          /* entry point; not needed for a    */
+(void)load;                             /* binary image, so only parsed     */
 
 if ((c = fgetc(f)) == EOF)              /* look whether starting with 'S'    */
   return FALSE;
@@ -140,7 +145,7 @@ while ((!done) &&
       nAddr = GetHex(f,4);              /* get address for bytes             */
     data16bit:
       /* this program only deals with 16bit data, so restrict to 0-$FFFF     */
-      if ((nAddr < 0) || (nAddr >= 0x10000)) /* if illegal address           */
+      if ((nAddr < 0) || (nAddr + nBytesOnLine > 0x10000)) /* if illegal range */
         { nBytes = -1; break; }         /* return with error                 */
       if (nAddr < begin)                /* adjust start and end values       */
         begin = nAddr;
@@ -230,7 +235,14 @@ int off;
 FILE *f;
 FILE *out = stdout;
 
-printf("mot2bin: convert Motorola .HEX to Binary\n");
+for (i = 1; i < argc; ++i)               /* -version: just the version number */
+  if (!strcmp(argv[i], "-version") || !strcmp(argv[i], "--version"))
+    {
+    printf("mot2bin " VERSION "\n");
+    return 0;
+    }
+
+printf("mot2bin V" VERSION ": convert Motorola .HEX to Binary\n");
 
 for (i = 1, n = 0; i < argc; ++i)
   {

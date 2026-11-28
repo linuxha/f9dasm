@@ -7,6 +7,9 @@
 #include <string.h>
 #include <ctype.h>
 
+/* Semantic versioning (https://semver.org): MAJOR.MINOR.PATCH               */
+#define VERSION "1.0.0"
+
 #ifndef TYPES
 #define TYPES
 typedef unsigned char  byte;
@@ -60,7 +63,8 @@ void usage(void)
 {
 printf("* Usage: cmd2mot [options] <filename>\n"
        "* Available options are:\n"
-       "*  -out    - output file [stdout]\n");
+       "*  -out    - output file [stdout]\n"
+       "*  -version - show the version number and quit\n");
 
 exit(1);
 }
@@ -242,7 +246,14 @@ int off;
 FILE *f;
 FILE *out = stdout;
 
-printf("cmd2mot: convert FLEX Binary to Motorola .HEX\n");
+for (i = 1; i < argc; ++i)               /* -version: just the version number */
+  if (!strcmp(argv[i], "-version") || !strcmp(argv[i], "--version"))
+    {
+    printf("cmd2mot " VERSION "\n");
+    return 0;
+    }
+
+printf("cmd2mot V" VERSION ": convert FLEX Binary to Motorola .HEX\n");
 
 for (i = 1, n = 0; i < argc; ++i)
   {

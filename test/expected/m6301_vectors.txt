@@ -1,0 +1,27 @@
+;* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V<version>
+;* Loaded binary file vec.bin
+
+;****************************************************
+;* Used Labels                                      *
+;****************************************************
+
+hdlr_RST EQU     $F000
+
+;****************************************************
+;* Program Code / Data Areas                        *
+;****************************************************
+
+        ORG     $FFF0
+
+svec_IRQ_SCI FDB     hdlr_RST                 ;FFF0: F0 00          '..'
+svec_IRQ_T0F FDB     hdlr_RST                 ;FFF2: F0 00          '..'
+svec_IRQ_OCF FDB     hdlr_RST                 ;FFF4: F0 00          '..'
+svec_IRQ_ICF FDB     hdlr_RST                 ;FFF6: F0 00          '..'
+svec_IRQ_EXT FDB     hdlr_RST                 ;FFF8: F0 00          '..'
+svec_SWI FDB     hdlr_RST                 ;FFFA: F0 00          '..'
+svec_NMI FDB     hdlr_RST                 ;FFFC: F0 00          '..'
+svec_RST FDB     hdlr_RST                 ;FFFE: F0 00          '..'
+
+        END
+--- stderr
+--- exit 0

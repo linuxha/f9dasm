@@ -1,0 +1,28 @@
+;* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V<version>
+;* Loaded Intel HEX file ihexend.hex
+
+;****************************************************
+;* Used Labels                                      *
+;****************************************************
+
+hdlr_RST EQU     $1212
+
+;****************************************************
+;* Program Code / Data Areas                        *
+;****************************************************
+
+        ORG     $FFF0
+
+        NOP                              ;FFF0: 12             '.'
+        NOP                              ;FFF1: 12             '.'
+svec_SWI3 FDB     hdlr_RST                 ;FFF2: 12 12          '..'
+svec_SWI2 FDB     hdlr_RST                 ;FFF4: 12 12          '..'
+svec_FIRQ FDB     hdlr_RST                 ;FFF6: 12 12          '..'
+svec_IRQ FDB     hdlr_RST                 ;FFF8: 12 12          '..'
+svec_SWI FDB     hdlr_RST                 ;FFFA: 12 12          '..'
+svec_NMI FDB     hdlr_RST                 ;FFFC: 12 12          '..'
+svec_RST FDB     hdlr_RST                 ;FFFE: 12 12          '..'
+
+        END
+--- stderr
+--- exit 0
