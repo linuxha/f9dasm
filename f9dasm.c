@@ -2708,7 +2708,10 @@ unsigned Parse(unsigned pc) {
     
         case _bi:
             T = ARGBYTE(PC); PC++;
-            PC = index_parse(MI,PC);
+            if (IS_6800_FAMILY())               /* 6301: 8-bit offset,X - no postbyte*/
+                PC++;
+            else
+                PC = index_parse(MI,PC);
             break;
     
         default:
@@ -3205,7 +3208,23 @@ static unsigned DasmDecode(char *buffer, unsigned pc) {
         case _bi:
             T = ARGBYTE(PC); PC++;
             sprintf(buffer,"%-7s #%s,", I, number_string(T, 2, (word)(PC - 1)));
-            PC = index_string(buffer,PC);
+            if (IS_6800_FAMILY())               /* 6301: unsigned 8-bit offset from  */
+                {                                 /* X, no 6809-style postbyte (as in  */
+                    bGetLabel = !IS_CONST(PC);    /* _ix8 above)                       */
+                    T = ARGBYTE(PC);
+                    PC++;
+                    if (rels[PC - 1])
+                        sprintf(buf, "%s,X",
+                                label_string((word)((int)((unsigned char)T)), bGetLabel, (word)(PC - 1)));
+                    else if (!T && !showIndexedModeZeroOperand)
+                        strcpy(buf, ",X");
+                    else
+                        sprintf(buf, "%s,X",
+                                number_string((word)((unsigned char)T), 2, (word)(PC - 1)));
+                    strcat(buffer, buf);
+                }
+            else
+                PC = index_string(buffer,PC);
             break;
     
         default:
