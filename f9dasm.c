@@ -3953,7 +3953,7 @@ void optionsinfo(char *name) {
     while (fgets(szBuf, sizeof(szBuf), fp))
         {
             char *p = szBuf, *q;
-            char *ltype, *option, *value;
+            char *ltype;
 
             nInfoLine++;
             InfoFixLine(szBuf, fp);             /* processinfo() reports long lines  */
@@ -3994,34 +3994,50 @@ void optionsinfo(char *name) {
 
             if (!strcmp(ltype, "OPTION"))         /* and we need to check OPTIONs      */
                 {
-                    option = p;
-                    for (; (*p) && (*p != ' ') && (*p != '\t') && (*p != '\n'); p++) ;
-                    if (*p)
-                        *p++ = '\0';
-                    for (; (*p == ' ') || (*p == '\t'); p++)
-                        ;
-                    value = p;
-                    for (q = p;
-                         (*q) &&
-                             (*q != '\n') && 
-                             (*q != '*') && 
-                             (*q != ' ') &&
-                             (*q != '\t');
-                         q++)
+                    /* an OPTION line may hold several options, e.g.                 */
+                    /*   OPTION 6800 noflex begin F000 out file.dis                  */
+                    /* split it into tokens ("*" starts a comment, "\" escapes the   */
+                    /* next character) and let ParseOption() consume them just like  */
+                    /* command line arguments                                        */
+                    char *tok[64];
+                    int ntok = 0, t;
+                    for (;;)
                         {
-                            if (*q == '\\')                   /* process escape character          */
+                            while ((*p == ' ') || (*p == '\t'))
+                                p++;
+                            if ((!*p) || (*p == '\n') || (*p == '*'))
+                                break;
+                            if (ntok >= (int)ARRAY_SIZE(tok))
+                                UsageError("too many options on one OPTION line");
+                            tok[ntok++] = p;
+                            for (q = p;
+                                 (*q) &&
+                                     (*q != '\n') &&
+                                     (*q != '*') &&
+                                     (*q != ' ') &&
+                                     (*q != '\t');
+                                 q++)
                                 {
-                                    char *qw = q;
-                                    while (*qw)
+                                    if (*q == '\\')           /* process escape character          */
                                         {
-                                            *qw = *(qw + 1);
-                                            qw++;
+                                            char *qw = q;
+                                            while (*qw)
+                                                {
+                                                    *qw = *(qw + 1);
+                                                    qw++;
+                                                }
                                         }
                                 }
+                            if ((*q == '*') || (*q == '\n') || (!*q))
+                                {                             /* end of line / comment             */
+                                    *q = '\0';
+                                    break;
+                                }
+                            *q = '\0';
+                            p = q + 1;
                         }
-                    if (*q)
-                        *q = '\0';
-                    ParseOption(option, (*value) ? value : NULL);
+                    for (t = 0; t < ntok; t++)
+                        t += ParseOption(tok[t], (t + 1 < ntok) ? tok[t + 1] : NULL);
                     continue;
                 }
         }
