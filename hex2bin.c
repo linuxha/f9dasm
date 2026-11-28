@@ -7,6 +7,9 @@
 #include <string.h>
 #include <ctype.h>
 
+/* Semantic versioning (https://semver.org): MAJOR.MINOR.PATCH               */
+#define VERSION "1.0.0"
+
 #ifndef TYPES
 #define TYPES
 typedef unsigned char  byte;
@@ -60,7 +63,8 @@ void usage(void)
 {
 printf("* Usage: hex2bin [options] <filename>\n"
        "* Available options are:\n"
-       "*  -out    - output file [stdout]\n");
+       "*  -out    - output file [stdout]\n"
+       "*  -version - show the version number and quit\n");
 
 exit(1);
 }
@@ -105,7 +109,8 @@ int done = 0;
 int begin = 0xffff;
 int end = 0;
 int segment = 0;                        /* segment address                   */
-int load = -1;
+int load = -1;                          /* entry point; not needed for a    */
+(void)load;                             /* binary image, so only parsed     */
 
 if ((c = fgetc(f)) == EOF)              /* look whether starting with ':'    */
   return FALSE;
@@ -126,7 +131,7 @@ while ((!done) &&
   else if (nBytesOnLine == 0)           /* if end of file                    */
     break;                              /* just break;                       */
   nAddr = GetHex(f,4) + segment;        /* get address for bytes             */
-  if ((nAddr < 0) || (nAddr >= 0x10000)) /* if illegal address               */
+  if ((nAddr < 0) || (nAddr + nBytesOnLine > 0x10000)) /* if illegal address range   */
     { nBytes = -1; break; }             /* return with error                 */
   if (nAddr < begin)                    /* adjust start and end values       */
     begin = nAddr;
@@ -216,7 +221,14 @@ int off;
 FILE *f;
 FILE *out = stdout;
 
-printf("hex2bin: convert Intel .HEX to Binary\n");
+for (i = 1; i < argc; ++i)               /* -version: just the version number */
+  if (!strcmp(argv[i], "-version") || !strcmp(argv[i], "--version"))
+    {
+    printf("hex2bin " VERSION "\n");
+    return 0;
+    }
+
+printf("hex2bin V" VERSION ": convert Intel .HEX to Binary\n");
 
 for (i = 1, n = 0; i < argc; ++i)
   {

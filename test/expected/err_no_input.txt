@@ -1,0 +1,5 @@
+;* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V<version>
+--- stderr
+f9dasm: error: no input file given
+Try 'f9dasm -help' for more information.
+--- exit 1

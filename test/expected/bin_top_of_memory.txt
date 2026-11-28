@@ -1,0 +1,29 @@
+;* f9dasm: M6800/1/2/3/8/9 / H6309 Binary/OS9/FLEX9 Disassembler V<version>
+;* Loaded binary file top.bin
+
+;****************************************************
+;* Used Labels                                      *
+;****************************************************
+
+hdlr_RST EQU     $5555
+
+;****************************************************
+;* Program Code / Data Areas                        *
+;****************************************************
+
+        ORG     $FFF0
+
+        FCB     $55                      ;FFF0: 55             'U'
+        FCB     $55                      ;FFF1: 55             'U'
+svec_SWI3 FDB     hdlr_RST                 ;FFF2: 55 55          'UU'
+svec_SWI2 FDB     hdlr_RST                 ;FFF4: 55 55          'UU'
+svec_FIRQ FDB     hdlr_RST                 ;FFF6: 55 55          'UU'
+svec_IRQ FDB     hdlr_RST                 ;FFF8: 55 55          'UU'
+svec_SWI FDB     hdlr_RST                 ;FFFA: 55 55          'UU'
+svec_NMI FDB     hdlr_RST                 ;FFFC: 55 55          'UU'
+svec_RST FDB     hdlr_RST                 ;FFFE: 55 55          'UU'
+
+        END
+--- stderr
+f9dasm: warning: 'top.bin' is 100 bytes, but only 16 fit between $FFF0 and $FFFF; the rest is ignored
+--- exit 0

@@ -3,3 +3,6 @@
 /hex2bin
 /mot2bin
 /cmd2mot
+
+#   regression test output (test/run.sh)
+/test/out/

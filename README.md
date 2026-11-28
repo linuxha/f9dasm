@@ -34,6 +34,10 @@ Also included are some little utilities:
 
 `f9dasm` doesn't need these utilities, it can handle all four input formats.
 
+All four programs use [semantic versioning](https://semver.org) (MAJOR.MINOR.PATCH)
+and show their version with `-version`. Builds of the Rainer Buchty variant of
+`f9dasm` carry the build metadata `+RB`, for example `1.84.0+RB`.
+
 ## Building
 
 `f9dasm`, `hex2bin`, `mot2bin`, and `cmd2mot` are command line tools written in
@@ -132,6 +136,8 @@ was tested on Debian 9.
 	  <b>-ldchar :</b> can be used to switch the label delimiter to <b>:</b> in this case.</dd>
   <dt><b>-help</b></dt>
   <dd>outputs an abbreviated version of this documentation.</dd>
+  <dt><b>-version</b></dt>
+  <dd>outputs the version number and quits.</dd>
 </dl>
 
 ## Info File
